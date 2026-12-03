@@ -57,7 +57,7 @@ const SIMPLE_FIELDS = [
     'adminCity', 'adminState', 'adminPincode', 'adminEmail', 'companyName', 'instagramId',
     'facebookId', 'privacyPolicy', 'cancelPolicy', 'termsAndConditions', 'aboutUs', 'returnRefundPolicy', 'shippingPolicy', 'policyDisplayMode',
     'contactEmail', 'contactPhoneNumber', 'contactAddress',
-    'showAnnouncements', 'isAnnouncementRotationOn', 'showBanners', 'isBannerRotationOn', 'showBlog', 'blogNavLabel', 'whatsappNumber', 'showFloatingWhatsapp', 'showFloatingInstagram', 'showFloatingFacebook', 'partnerCertificateText', 'partnerBadgeText',
+    'showAnnouncements', 'isAnnouncementRotationOn', 'showBanners', 'isBannerRotationOn', 'showBlog', 'showCatalogue', 'blogNavLabel', 'whatsappNumber', 'showFloatingWhatsapp', 'showFloatingInstagram', 'showFloatingFacebook', 'partnerCertificateText', 'partnerBadgeText',
     'isTaxRegistrationOnSignupEnabled', 'isCityOptional',
     'taxRegistrationNumber', 'invoicePrefix', 'invoiceDeclaration',
     'invoicePrintDuplicateCopy', 'invoiceRoundOffToWhole', 'emailInvoiceOnOrderPlaced',
@@ -1122,7 +1122,7 @@ const sendTestEmail = async (vendorId, userId, to, companyMasterData, websiteMas
     }
 };
 
-// --- Catalogue (storefront "Download catalogue" icon) ----------------------
+// --- Catalogues (storefront navbar "Catalogue" menu) -------------------------
 const CATALOGUE_MODULE = 'catalogue';
 const CATALOGUE_MAX_MB = 25;
 
@@ -1131,11 +1131,17 @@ const CATALOGUE_FLAG = 'isCatalogueDownloadFeatureOn';
 // Vendor-level only - there is deliberately no WebsiteMaster switch for this.
 const isCatalogueOn = (companyMasterData) => companyMasterData?.[CATALOGUE_FLAG] === true;
 
-// Uploads (or replaces) the vendor's catalogue PDF.
-const setCatalogue = async (vendorId, userId, file, companyMasterData, websiteMasterData) => {
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+// Adds one named catalogue PDF to the vendor's list.
+const addCatalogue = async (vendorId, userId, file, name, companyMasterData, websiteMasterData) => {
     try {
         if (!isCatalogueOn(companyMasterData)) {
             return common.returnResult(false, 403, 'Catalogue download is not available for your account.');
+        }
+        const catalogueName = String(name || '').trim();
+        if (!catalogueName) {
+            return common.returnResult(false, 400, 'Give the catalogue a name.');
         }
         if (!file || !file.buffer) {
             return common.returnResult(false, 400, 'Choose a PDF file to upload.');
@@ -1146,9 +1152,17 @@ const setCatalogue = async (vendorId, userId, file, companyMasterData, websiteMa
         if (file.size > CATALOGUE_MAX_MB * 1024 * 1024) {
             return common.returnResult(false, 400, `The catalogue must be ${CATALOGUE_MAX_MB}MB or smaller.`);
         }
-        const existing = await CompanySettings.findOne({ vendorId }, { catalogue: 1 }).lean();
+        const existing = await CompanySettings.findOne({ vendorId }, { catalogues: 1 }).lean();
         if (!existing) {
-            return common.returnResult(false, 404, 'Please save your company settings first, then upload the catalogue.');
+            return common.returnResult(false, 404, 'Please save your company settings first, then upload a catalogue.');
+        }
+        const current = existing.catalogues || [];
+        const maxCount = companyMasterData?.numberOfCataloguesAllowed;
+        if (maxCount != null && current.length >= maxCount) {
+            return common.returnResult(false, 400, `You can keep at most ${maxCount} catalogue(s). Remove one to add another.`);
+        }
+        if (current.some((entry) => sameName(entry.name, catalogueName))) {
+            return common.returnResult(false, 409, `A catalogue named "${catalogueName}" already exists.`);
         }
 
         // Content is verified too (a renamed non-PDF is rejected) by uploadFile.
@@ -1166,63 +1180,70 @@ const setCatalogue = async (vendorId, userId, file, companyMasterData, websiteMa
 
         const updated = await CompanySettings.findOneAndUpdate(
             { vendorId },
-            { $set: { catalogue: { fileAssetId: asset._id, originalName: asset.originalName, size: asset.size, uploadedAt: new Date() } } },
-            { new: true, projection: { catalogue: 1 } }
+            {
+                $push: {
+                    catalogues: {
+                        fileAssetId: asset._id,
+                        name: catalogueName,
+                        originalName: asset.originalName,
+                        size: asset.size,
+                        uploadedAt: new Date()
+                    }
+                }
+            },
+            { new: true, projection: { catalogues: 1 } }
         ).lean();
         await redisService.del(redisKeys.companySettings(vendorId));
 
-        // The replaced file is no longer referenced anywhere - remove it.
-        if (existing.catalogue?.fileAssetId) {
-            const removal = await fileUploadService.deleteFile({ vendorId, fileId: existing.catalogue.fileAssetId, userId });
-            if (!removal.isSuccess && removal.statusCode !== 404) {
-                logger.logInfo(1, 0, 'Old catalogue file could not be removed', { vendorId, fileAssetId: existing.catalogue.fileAssetId });
-            }
-        }
-
-        logger.logInfo(1, 0, 'Catalogue uploaded', { vendorId, fileAssetId: asset._id });
-        return common.returnResult(true, 201, 'Catalogue uploaded successfully', { catalogue: updated.catalogue });
+        logger.logInfo(1, 0, 'Catalogue added', { vendorId, fileAssetId: asset._id });
+        return common.returnResult(true, 201, 'Catalogue uploaded successfully', { catalogues: updated.catalogues || [] });
     } catch (err) {
         throw err;
     }
 };
 
-const removeCatalogue = async (vendorId, userId) => {
+// Removal isn't gated by the feature - a vendor can always clear out files.
+const removeCatalogue = async (vendorId, userId, catalogueId) => {
     try {
-        const existing = await CompanySettings.findOne({ vendorId }, { catalogue: 1 }).lean();
-        if (!existing?.catalogue?.fileAssetId) {
-            return common.returnResult(false, 404, 'There is no catalogue to remove.');
+        const settings = await CompanySettings.findOne({ vendorId, 'catalogues._id': catalogueId }, { catalogues: 1 }).lean();
+        const entry = settings && settings.catalogues.find((c) => String(c._id) === String(catalogueId));
+        if (!entry) {
+            return common.returnResult(false, 404, 'Catalogue not found.');
         }
-        const removal = await fileUploadService.deleteFile({ vendorId, fileId: existing.catalogue.fileAssetId, userId });
+        const removal = await fileUploadService.deleteFile({ vendorId, fileId: entry.fileAssetId, userId });
         if (!removal.isSuccess && removal.statusCode !== 404) {
             return removal;
         }
-        await CompanySettings.updateOne(
+        const updated = await CompanySettings.findOneAndUpdate(
             { vendorId },
-            { $set: { catalogue: { fileAssetId: null, originalName: null, size: null, uploadedAt: null } } }
-        );
+            { $pull: { catalogues: { _id: entry._id } } },
+            { new: true, projection: { catalogues: 1 } }
+        ).lean();
         await redisService.del(redisKeys.companySettings(vendorId));
 
-        logger.logInfo(1, 0, 'Catalogue removed', { vendorId });
-        return common.returnResult(true, 200, 'Catalogue removed successfully', { catalogue: null });
+        logger.logInfo(1, 0, 'Catalogue removed', { vendorId, fileAssetId: entry.fileAssetId });
+        return common.returnResult(true, 200, 'Catalogue removed successfully', { catalogues: updated?.catalogues || [] });
     } catch (err) {
         throw err;
     }
 };
 
-// Bytes of the catalogue for the public download route; 404 when the
-// feature is off or nothing is uploaded.
-const getCatalogueFile = async (vendorId, companyMasterData, websiteMasterData) => {
+// Bytes of one catalogue for the public download route; 404 when the feature
+// is off, the vendor hid catalogues, or the catalogue doesn't exist.
+const getCatalogueFile = async (vendorId, catalogueId, companyMasterData) => {
     try {
+        const notAvailable = common.returnResult(false, 404, 'Catalogue not available.');
         if (!isCatalogueOn(companyMasterData)) {
-            return common.returnResult(false, 404, 'Catalogue not available.');
+            return notAvailable;
         }
-        const settings = await CompanySettings.findOne({ vendorId }, { catalogue: 1 }).lean();
-        if (!settings?.catalogue?.fileAssetId) {
-            return common.returnResult(false, 404, 'Catalogue not available.');
+        const settings = await CompanySettings.findOne({ vendorId, 'catalogues._id': catalogueId }, { catalogues: 1, showCatalogue: 1 }).lean();
+        const entry = settings && settings.catalogues.find((c) => String(c._id) === String(catalogueId));
+        if (!entry || settings.showCatalogue === false) {
+            return notAvailable;
         }
-        const asset = await FileAsset.findOne({ _id: settings.catalogue.fileAssetId, vendorId, status: 'A' }).lean();
+        const asset = await FileAsset.findOne({ _id: entry.fileAssetId, vendorId, status: 'A' }).lean();
         if (!asset) {
-            return common.returnResult(false, 404, 'Catalogue not available.');
+            return notAvailable;
         }
         let buffer;
         try {
@@ -1231,11 +1252,12 @@ const getCatalogueFile = async (vendorId, companyMasterData, websiteMasterData) 
             // A record whose bytes are gone (e.g. a local file deleted) is "nothing to download", not a server error.
             if (readErr.code === 'ENOENT') {
                 logger.logInfo(1, 0, 'Catalogue file missing from storage', { vendorId, fileAssetId: asset._id });
-                return common.returnResult(false, 404, 'Catalogue not available.');
+                return notAvailable;
             }
             throw readErr;
         }
-        return common.returnResult(true, 200, 'OK', { buffer, fileName: asset.originalName || 'catalogue.pdf' });
+        // Saved as the catalogue's name, so customers get e.g. "Summer 2026.pdf".
+        return common.returnResult(true, 200, 'OK', { buffer, fileName: `${entry.name}.pdf` });
     } catch (err) {
         throw err;
     }
@@ -1268,7 +1290,7 @@ const isFaceDetectionOn = async (companyMasterData, websiteMasterData) => {
 
 module.exports = {
   isFaceDetectionOn,
-  setCatalogue,
+  addCatalogue,
   removeCatalogue,
   getCatalogueFile,
   isCatalogueOn,

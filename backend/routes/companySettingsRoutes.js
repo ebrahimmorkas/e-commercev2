@@ -1,6 +1,6 @@
 const express = require('express');
-const { createCompanySettings, updateCompanySettings, getCompanySettings, getCompanySettingsAdmin, getAssignedOrderSteps, getBankFields, assignEmailTemplate, unassignEmailTemplate, addEmailAttachment, removeEmailAttachment, addEmailImage, removeEmailImage, getEmailAccount, saveEmailAccount, removeEmailAccount, sendTestEmail, uploadCatalogue, removeCatalogue, downloadCatalogue } = require('../controllers/companySettingsController');
-const { createCompanySettingsSchema, updateCompanySettingsSchema, assignEmailTemplateSchema, unassignEmailTemplateSchema, addEmailAttachmentSchema, addEmailImageSchema, emailContentIdParamSchema, saveEmailAccountSchema, sendTestEmailSchema, bankFieldsCountryParamSchema } = require('../middlewares/validations/companySettingsValidations');
+const { createCompanySettings, updateCompanySettings, getCompanySettings, getCompanySettingsAdmin, getAssignedOrderSteps, getBankFields, assignEmailTemplate, unassignEmailTemplate, addEmailAttachment, removeEmailAttachment, addEmailImage, removeEmailImage, getEmailAccount, saveEmailAccount, removeEmailAccount, sendTestEmail, addCatalogue, removeCatalogue, downloadCatalogue } = require('../controllers/companySettingsController');
+const { createCompanySettingsSchema, updateCompanySettingsSchema, assignEmailTemplateSchema, unassignEmailTemplateSchema, addEmailAttachmentSchema, addEmailImageSchema, emailContentIdParamSchema, saveEmailAccountSchema, sendTestEmailSchema, bankFieldsCountryParamSchema, addCatalogueSchema } = require('../middlewares/validations/companySettingsValidations');
 const emailContentUpload = require('../middlewares/emailContentUpload');
 const validate = require('../middlewares/validate');
 const authenticate = require('../middlewares/authenticate');
@@ -44,10 +44,11 @@ router.put('/email-account', ...emailContentAccess, validate(saveEmailAccountSch
 router.delete('/email-account', ...emailContentAccess, removeEmailAccount);
 router.post('/email-account/test', ...emailContentAccess, validate(sendTestEmailSchema, 'body'), sendTestEmail);
 
-// Catalogue PDF: upload/remove from Company Settings (admin), download from the
-// storefront navbar (public; 404 unless the feature is on and a PDF exists).
-router.post('/catalogue', ...emailContentAccess, emailContentUpload.single('file'), uploadCatalogue);
-router.delete('/catalogue', ...emailContentAccess, removeCatalogue);
-router.get('/catalogue/download', downloadCatalogue);
+// Catalogue PDFs: add/remove named catalogues from Company Settings (admin),
+// download one from the storefront navbar's Catalogue menu (public; 404 unless
+// the feature is on, catalogues are shown and that catalogue exists).
+router.post('/catalogues', ...emailContentAccess, emailContentUpload.single('file'), validate(addCatalogueSchema, 'body'), addCatalogue);
+router.delete('/catalogues/:id', ...emailContentAccess, validate(emailContentIdParamSchema, 'params'), removeCatalogue);
+router.get('/catalogues/:id/download', downloadCatalogue);
 
 module.exports = router;

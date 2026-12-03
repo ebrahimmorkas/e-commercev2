@@ -76,6 +76,7 @@ const companySettingsFieldsSchema = {
     contactAddress: Joi.string().trim().max(300).allow('', null).label('Contact address'),
     showAnnouncements: Joi.boolean().label('Show announcements'),
     showBlog: Joi.boolean().label('Show blog'),
+    showCatalogue: Joi.boolean().label('Show catalogue'),
     whatsappNumber: Joi.string().trim().pattern(phonePattern).allow('', null).label('WhatsApp chat number'),
     showFloatingWhatsapp: Joi.boolean().label('Show WhatsApp button'),
     showFloatingInstagram: Joi.boolean().label('Show Instagram button'),
@@ -249,6 +250,11 @@ const sendTestEmailSchema = Joi.object({
     to: Joi.string().trim().lowercase().email().allow('', null).label('Send the test to')
 });
 
+// POST /catalogues - the name customers pick from the storefront menu.
+const addCatalogueSchema = Joi.object({
+    name: Joi.string().trim().min(1).max(60).required().label('Catalogue name')
+});
+
 const emailContentIdParamSchema = Joi.object({
     id: objectId().required().label('Id')
 });
@@ -264,6 +270,7 @@ module.exports = {
     sendTestEmailSchema,
     addEmailAttachmentSchema,
     addEmailImageSchema,
+    addCatalogueSchema,
     emailContentIdParamSchema,
     createCompanySettingsSchema,
     updateCompanySettingsSchema,

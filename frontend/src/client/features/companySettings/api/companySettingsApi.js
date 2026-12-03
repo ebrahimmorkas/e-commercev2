@@ -12,24 +12,31 @@ import { apiRequest } from '../../../../utils/apiClient';
 export const getStorefrontCompanySettings = () =>
   apiRequest('/company-settings/get-company-settings', { auth: false });
 
-// Public link to the vendor's catalogue PDF.
-export const CATALOGUE_DOWNLOAD_URL = `${import.meta.env.VITE_API_BASE_URL || '/api'}/company-settings/catalogue/download`;
+// Public link to one of the vendor's catalogue PDFs (id from companySettings.catalogues).
+export const catalogueDownloadUrl = (id) =>
+  `${import.meta.env.VITE_API_BASE_URL || '/api'}/company-settings/catalogues/${encodeURIComponent(id)}/download`;
 
 /**
- * Fetches the catalogue and saves it. A plain `<a download>` would save the
+ * Fetches one catalogue and saves it. A plain `<a download>` would save the
  * server's JSON error (e.g. 404 when the file is gone) as "download.json", so
  * the response is checked first. Returns true when a PDF was saved.
+ *
+ * @param {string} id - catalogue id
+ * @param {string} [fallbackName] - file name when the server sends none
  */
-export const downloadCatalogue = async () => {
-  const response = await fetch(CATALOGUE_DOWNLOAD_URL);
+export const downloadCatalogue = async (id, fallbackName = 'catalogue') => {
+  const response = await fetch(catalogueDownloadUrl(id));
   if (!response.ok || !(response.headers.get('content-type') || '').includes('application/pdf')) {
     return false;
   }
-  const match = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') || '');
+  const disposition = response.headers.get('content-disposition') || '';
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  const plain = /filename="([^"]+)"/.exec(disposition);
+  const fileName = utf8 ? decodeURIComponent(utf8[1]) : (plain ? plain[1] : `${fallbackName}.pdf`);
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');
   link.href = url;
-  link.download = match ? match[1] : 'catalogue.pdf';
+  link.download = fileName;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -37,4 +44,4 @@ export const downloadCatalogue = async () => {
   return true;
 };
 
-export default { getStorefrontCompanySettings, CATALOGUE_DOWNLOAD_URL, downloadCatalogue };
+export default { getStorefrontCompanySettings, catalogueDownloadUrl, downloadCatalogue };

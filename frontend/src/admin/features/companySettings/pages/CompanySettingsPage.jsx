@@ -149,7 +149,7 @@ const CompanySettingsPage = () => {
   const tabs = [
     { key: 'general', label: 'General', content: <GeneralInfoSection {...sectionProps} errors={formErrors} companyMaster={companyMaster} /> },
     { key: 'policies', label: 'Policies', content: <PoliciesSection {...sectionProps} /> },
-    { key: 'storefront', label: 'Storefront', content: <StorefrontSection {...sectionProps} companyMaster={companyMaster} catalogue={settings?.catalogue || null} settingsExist={exists} /> },
+    { key: 'storefront', label: 'Storefront', content: <StorefrontSection {...sectionProps} companyMaster={companyMaster} catalogues={settings?.catalogues || []} settingsExist={exists} /> },
     { key: 'product', label: 'Product', content: <ProductSection {...sectionProps} errors={formErrors} isLowStockAlertOn={isLowStockAlertOn} isProductVideoOn={isProductVideoOn} /> },
     { key: 'cartOrder', label: 'Cart & Order', content: <CartOrderSection {...sectionProps} orderSteps={orderSteps} companyMaster={companyMaster} /> },
     { key: 'payment', label: 'Payment & Bank', content: <PaymentBankSection {...sectionProps} companyMaster={companyMaster} bankFields={bankFields} bankErrors={formErrors.bank} /> },

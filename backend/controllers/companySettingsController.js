@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const companySettingsService = require('../services/companySettingsService');
 const bankFieldTemplateService = require('../services/bankFieldTemplateService');
 const blogService = require('../services/blogService');
@@ -34,6 +35,26 @@ const encodeAuditSubfield = (field) => {
     };
 };
 
+// Admin view of the catalogue list - ids encoded, never the storage details.
+const formatCatalogues = (catalogues) => (catalogues || []).map((entry) => ({
+    _id: common.encodeId(entry._id),
+    name: entry.name,
+    originalName: entry.originalName,
+    size: entry.size,
+    uploadedAt: entry.uploadedAt,
+}));
+
+// An encoded catalogue id from the URL -> ObjectId string, or null when it
+// isn't one of ours (bad base64, wrong key, not an ObjectId).
+const decodeCatalogueId = (encodedId) => {
+    try {
+        const id = common.decodeId(encodedId);
+        return mongoose.Types.ObjectId.isValid(id) ? id : null;
+    } catch {
+        return null;
+    }
+};
+
 // Converts a CompanySettings mongoose doc into a response-safe object with
 // every ObjectId field encoded via common.encodeId.
 const formatCompanySettingsForResponse = (doc) => {
@@ -51,9 +72,9 @@ const formatCompanySettingsForResponse = (doc) => {
         companyLogo: encodeNestedImage(settings.companyLogo),
         paymentScanner: encodeNestedImage(settings.paymentScanner),
         partnerCertificate: encodeNestedImage(settings.partnerCertificate),
-        catalogue: settings.catalogue?.fileAssetId
-            ? { originalName: settings.catalogue.originalName, size: settings.catalogue.size, uploadedAt: settings.catalogue.uploadedAt }
-            : null,
+        catalogues: formatCatalogues(settings.catalogues),
+        // Pre-list single catalogue (see scripts/migrateCatalogueToList.js) - never sent.
+        catalogue: undefined,
         createdBy: encodeAuditSubfield(settings.createdBy),
         updatedBy: encodeAuditSubfield(settings.updatedBy),
         emailTemplateAssignments: (settings.emailTemplateAssignments || []).map((entry) => ({
@@ -131,18 +152,19 @@ const formatPublicCompanySettings = (doc) => {
     return publicSettings;
 };
 
-// --- Catalogue (storefront navbar download) --------------------------------
-const uploadCatalogue = async (req, res) => {
+// --- Catalogues (storefront navbar "Catalogue" menu) ------------------------
+const addCatalogue = async (req, res) => {
   const vendorId = req.vendorId;
   try {
-    const result = await companySettingsService.setCatalogue(vendorId, req.user._id, req.file, req.companyMasterData, req.websiteMasterData);
+    const result = await companySettingsService.addCatalogue(
+      vendorId, req.user._id, req.file, req.body.name, req.companyMasterData, req.websiteMasterData
+    );
     if (!result.isSuccess) {
       return common.sendError(res, result.statusCode, result.message);
     }
-    const { originalName, size, uploadedAt } = result.meta.catalogue;
-    return common.sendSuccess(res, result.statusCode, result.message, { catalogue: { originalName, size, uploadedAt } });
+    return common.sendSuccess(res, result.statusCode, result.message, { catalogues: formatCatalogues(result.meta.catalogues) });
   } catch (error) {
-    logger.logException('companySettingsController: uploadCatalogue - Exception while uploading catalogue', { vendorId, error });
+    logger.logException('companySettingsController: addCatalogue - Exception while uploading catalogue', { vendorId, error });
     return common.sendError(res, 500, 'Could not upload the catalogue.');
   }
 };
@@ -150,28 +172,37 @@ const uploadCatalogue = async (req, res) => {
 const removeCatalogue = async (req, res) => {
   const vendorId = req.vendorId;
   try {
-    const result = await companySettingsService.removeCatalogue(vendorId, req.user._id);
+    const catalogueId = decodeCatalogueId(req.params.id);
+    if (!catalogueId) {
+      return common.sendError(res, 404, 'Catalogue not found.');
+    }
+    const result = await companySettingsService.removeCatalogue(vendorId, req.user._id, catalogueId);
     if (!result.isSuccess) {
       return common.sendError(res, result.statusCode, result.message);
     }
-    return common.sendSuccess(res, result.statusCode, result.message, { catalogue: null });
+    return common.sendSuccess(res, result.statusCode, result.message, { catalogues: formatCatalogues(result.meta.catalogues) });
   } catch (error) {
     logger.logException('companySettingsController: removeCatalogue - Exception while removing catalogue', { vendorId, error });
     return common.sendError(res, 500, 'Could not remove the catalogue.');
   }
 };
 
-// Public (storefront) - streams the PDF as a download.
+// Public (storefront) - streams one catalogue PDF as a download.
 const downloadCatalogue = async (req, res) => {
   const vendorId = req.vendorId;
   try {
-    const result = await companySettingsService.getCatalogueFile(vendorId, req.companyMasterData, req.websiteMasterData);
+    const catalogueId = decodeCatalogueId(req.params.id);
+    if (!catalogueId) {
+      return common.sendError(res, 404, 'Catalogue not available.');
+    }
+    const result = await companySettingsService.getCatalogueFile(vendorId, catalogueId, req.companyMasterData);
     if (!result.isSuccess) {
       return common.sendError(res, result.statusCode, result.message);
     }
-    const safeName = String(result.meta.fileName).replace(/[^\w.\- ]+/g, '_');
+    const fileName = String(result.meta.fileName);
+    const asciiName = fileName.replace(/[^\w.\- ]+/g, '_');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
     res.setHeader('Content-Length', result.meta.buffer.length);
     return res.status(200).end(result.meta.buffer);
   } catch (error) {
@@ -236,9 +267,11 @@ const getCompanySettings = async (req, res) => {
       return common.sendError(res, 404, "Company settings not found");
     }
     const publicSettings = formatPublicCompanySettings(settings);
-    // Only whether a catalogue can be downloaded - never its storage details.
-    publicSettings.catalogueAvailable = !!settings.catalogue?.fileAssetId
-      && companySettingsService.isCatalogueOn(req.companyMasterData);
+    // Navbar "Catalogue" menu: name + download id of each catalogue - never
+    // storage details. Empty while the feature is off or the vendor hid them.
+    publicSettings.catalogues = companySettingsService.isCatalogueOn(req.companyMasterData) && settings.showCatalogue !== false
+      ? (settings.catalogues || []).map((entry) => ({ _id: common.encodeId(entry._id), name: entry.name }))
+      : [];
     // Navbar Blog link: both feature switches, the vendor's own toggle, and at
     // least one published post.
     publicSettings.blogAvailable = settings.showBlog !== false
@@ -493,7 +526,7 @@ const sendTestEmail = async (req, res) => {
 };
 
 module.exports = {
-  uploadCatalogue,
+  addCatalogue,
   removeCatalogue,
   downloadCatalogue,
   getEmailAccount,

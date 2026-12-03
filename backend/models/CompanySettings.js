@@ -188,27 +188,27 @@ const companySettingsSchema = new mongoose.Schema({
     default: ''
   },
 
-  // The vendor's downloadable catalogue (PDF), shown as a storefront navbar
-  // icon. Gated by CompanyMaster.isCatalogueDownloadFeatureOn (vendor-level only;
-  // no WebsiteMaster switch). Stored via fileUploadService as a FileAsset.
-  catalogue: {
-    fileAssetId: {
-      type: mongoose.Types.ObjectId,
-      ref: 'FileAsset',
-      default: null
-    },
-    originalName: {
-      type: String,
-      default: null
-    },
-    size: {
-      type: Number,
-      default: null
-    },
-    uploadedAt: {
-      type: Date,
-      default: null
-    }
+  // The vendor's downloadable catalogues (PDFs), listed by name under the
+  // storefront navbar's "Catalogue" menu. Gated by
+  // CompanyMaster.isCatalogueDownloadFeatureOn (vendor-level only; no
+  // WebsiteMaster switch), capped by CompanyMaster.numberOfCataloguesAllowed,
+  // and hidden from the storefront while showCatalogue is off. Each file is a
+  // FileAsset (fileUploadService). Replaced the single `catalogue` object -
+  // see scripts/migrateCatalogueToList.js.
+  catalogues: {
+    type: [{
+      fileAssetId: { type: mongoose.Types.ObjectId, ref: 'FileAsset', required: true },
+      // The name customers pick from the menu, e.g. "Summer 2026".
+      name: { type: String, required: true, trim: true, maxlength: 60 },
+      originalName: { type: String, trim: true },
+      size: { type: Number },
+      uploadedAt: { type: Date, default: Date.now }
+    }],
+    default: []
+  },
+  showCatalogue: {
+    type: Boolean,
+    default: true
   },
 
   // Policies (stored as HTML from React Quill)

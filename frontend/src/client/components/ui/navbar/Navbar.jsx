@@ -4,7 +4,7 @@ import { ChevronDownIcon, MenuIcon, CloseIcon } from './icons';
 import { useStorefrontCategories } from '../../../features/categories/hooks/useStorefrontCategories';
 import { useStorefrontBrands } from '../../../features/brands/hooks/useStorefrontBrands';
 import { useStorefrontCompanySettings } from '../../../features/companySettings/hooks/useStorefrontCompanySettings';
-import { CATALOGUE_DOWNLOAD_URL, downloadCatalogue } from '../../../features/companySettings/api/companySettingsApi';
+import { catalogueDownloadUrl, downloadCatalogue } from '../../../features/companySettings/api/companySettingsApi';
 import { useToast } from '../../../../components/common/Toast';
 
 const NAV_ITEMS = [
@@ -143,10 +143,44 @@ const BrandsPanel = ({ brands = [], loading }) => {
   );
 };
 
+// One card per catalogue (named by the vendor in Company Settings); picking
+// one downloads its PDF. Real links too, so they work in a new tab.
+const CataloguePanel = ({ catalogues = [], onDownload, downloadingId }) => {
+  if (catalogues.length === 0) {
+    return <p className={`text-sm ${theme.panel.item}`}>No catalogues available yet.</p>;
+  }
+
+  return (
+    <div className="flex flex-wrap justify-center gap-4">
+      {catalogues.map((catalogue) => {
+        const isDownloading = downloadingId === catalogue._id;
+        return (
+          <a
+            key={catalogue._id}
+            href={catalogueDownloadUrl(catalogue._id)}
+            onClick={(event) => onDownload(event, catalogue)}
+            aria-busy={isDownloading}
+            title={`Download ${catalogue.name}`}
+            className={`w-[calc(50%-0.5rem)] sm:w-44 rounded-lg border px-4 py-4 text-center transition-shadow hover:shadow-md ${theme.brandCard.background} ${theme.brandCard.border} ${
+              isDownloading ? 'opacity-60 pointer-events-none' : ''
+            }`}
+          >
+            <p className={`text-sm font-bold break-words ${theme.brandCard.name}`}>{catalogue.name}</p>
+            <p className={`mt-1 text-xs ${theme.panel.item}`}>{isDownloading ? 'Downloading…' : 'Download PDF'}</p>
+          </a>
+        );
+      })}
+    </div>
+  );
+};
+
 const PANELS = {
   category: CategoryPanel,
   brands: BrandsPanel,
+  catalogue: CataloguePanel,
 };
+
+const CATALOGUE_NAV_ITEM = { key: 'catalogue', label: 'Catalogue' };
 
 const CLOSE_DELAY_MS = 150;
 
@@ -164,9 +198,11 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
   const { brands, loading: brandsLoading } = useStorefrontBrands();
   const brandPanelProps = { brands, loading: brandsLoading };
 
-  // The server only sets this when the feature is on for the vendor AND a PDF is uploaded.
+  // The server only lists catalogues while the feature is on for the vendor,
+  // the vendor shows them, and at least one PDF is uploaded.
   const { companySettings } = useStorefrontCompanySettings();
-  const hasCatalogue = companySettings?.catalogueAvailable === true;
+  const catalogues = Array.isArray(companySettings?.catalogues) ? companySettings.catalogues : [];
+  const navItems = catalogues.length > 0 ? [...NAV_ITEMS, CATALOGUE_NAV_ITEM] : NAV_ITEMS;
   // The server only sets this when the blog is on at every level AND a post is published.
   const hasBlog = companySettings?.blogAvailable === true;
   const blogLabel = companySettings?.blogNavLabel || 'Blog';
@@ -178,14 +214,24 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
   };
   const toast = useToast();
 
-  const handleCatalogueClick = async (event) => {
+  const [downloadingId, setDownloadingId] = useState(null);
+  // A plain click downloads in place; modified clicks keep the link's default (new tab).
+  const handleCatalogueDownload = async (event, catalogue) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
+    if (downloadingId) return;
+    setDownloadingId(catalogue._id);
     try {
-      if (!(await downloadCatalogue())) toast.error('The catalogue is not available right now. Please try again later.');
+      if (!(await downloadCatalogue(catalogue._id, catalogue.name))) {
+        toast.error('This catalogue is not available right now. Please try again later.');
+      }
     } catch {
       toast.error('Could not download the catalogue. Please try again.');
+    } finally {
+      setDownloadingId(null);
     }
   };
+  const cataloguePanelProps = { catalogues, onDownload: handleCatalogueDownload, downloadingId };
 
   const [openKey, setOpenKey] = useState(null);
   const closeTimer = useRef(null);
@@ -256,6 +302,7 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
   const getPanelProps = (key) => {
     if (key === 'category') return categoryPanelProps;
     if (key === 'brands') return brandPanelProps;
+    if (key === 'catalogue') return cataloguePanelProps;
     return {};
   };
 
@@ -279,7 +326,7 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
 
         {/* Desktop bar */}
         <ul className="hidden sm:flex items-center gap-1">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = openKey === item.key;
             const hasPanel = Boolean(PANELS[item.key]);
             return (
@@ -301,19 +348,6 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
               </li>
             );
           })}
-          {hasCatalogue && (
-            <li onMouseEnter={scheduleClose}>
-              <a
-                href={CATALOGUE_DOWNLOAD_URL}
-                onClick={handleCatalogueClick}
-                title="Download catalogue"
-                aria-label="Download catalogue"
-                className={`flex items-center gap-1.5 h-11 px-4 text-sm font-medium transition-colors duration-150 cursor-pointer ${theme.bar.text} ${theme.bar.hover}`}
-              >
-                Download Catalogue
-              </a>
-            </li>
-          )}
           {hasBlog && (
             <li onMouseEnter={scheduleClose}>
               <a
@@ -377,7 +411,7 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
               Home
             </a>
 
-            {NAV_ITEMS.filter((item) => PANELS[item.key]).map((item) => {
+            {navItems.filter((item) => PANELS[item.key]).map((item) => {
               const isExpanded = mobileExpandedKey === item.key;
               const Content = PANELS[item.key];
               return (
@@ -401,16 +435,6 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
                 </div>
               );
             })}
-
-            {hasCatalogue && (
-              <a
-                href={CATALOGUE_DOWNLOAD_URL}
-                onClick={(event) => { closeMobile(); handleCatalogueClick(event); }}
-                className={`flex items-center gap-2 px-3 py-3 mt-1 border-t rounded-lg text-sm font-medium transition-colors duration-150 ${theme.drawer.divider} ${theme.drawer.link}`}
-              >
-                Download Catalogue
-              </a>
-            )}
 
             {hasBlog && (
               <a
