@@ -87,13 +87,13 @@ const HomePage = ({ onAddToCart, onProductClick, cartItems = {}, onIncrementItem
         </section>
       ) : (
         // No banner (none uploaded, or the banner/settings request failed): a navy hero with the
-        // company name in 3D. Every failure path lands here, so shoppers never see an empty or
+        // company name. Every failure path lands here, so shoppers never see an empty or
         // broken banner - and the heading has a hardcoded fallback if the name itself is missing.
         <section className={`${theme.hero.section} ${theme.hero.background} sm:py-32`}>
           <FloatingGems />
           <div className={theme.hero.container}>
             <h1
-              className={`animate-sway3d [transform-style:preserve-3d] text-4xl sm:text-6xl font-extrabold tracking-tight text-white drop-shadow-[0_6px_0_rgba(180,120,10,0.55)] drop-shadow-[0_14px_24px_rgba(0,0,0,0.5)]`}
+              className="text-4xl sm:text-6xl font-bold tracking-tight text-white"
             >
               {companyName || 'Welcome to our store'}
             </h1>
