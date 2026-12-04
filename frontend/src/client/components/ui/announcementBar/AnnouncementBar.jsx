@@ -1,63 +1,53 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import theme from './theme/theme';
 import { useStorefrontAnnouncements } from '../../../features/announcements/hooks/useStorefrontAnnouncements';
 
-// One real announcement (or a short list of them) can be far narrower than
-// the screen - repeating the list several times, plus a min-w-[100vw] floor
-// with justify-between, guarantees each of the two marquee copies below
-// always spans at least a full viewport instead of leaving the second half
-// of the bar blank.
-const REPEAT_COUNT = 6;
-
-const MarqueeItems = ({ announcements, hidden = false }) => (
-  <div
-    className="flex shrink-0 min-w-[100vw] items-center justify-between gap-8 pr-8"
-    aria-hidden={hidden || undefined}
-  >
-    {Array.from({ length: REPEAT_COUNT }, (_, i) => i).flatMap((repeatIndex) =>
-      announcements.map((announcement, i) => (
-        <span key={`${repeatIndex}-${announcement._id ?? i}`} className="flex items-center gap-8">
-          <span
-            className={`text-sm font-medium whitespace-nowrap ${theme.bar.text}`}
-            style={announcement.fontColor ? { color: announcement.fontColor } : undefined}
-          >
-            {announcement.heading ? `${announcement.heading}: ` : ''}
-            {announcement.content}
-          </span>
-          <span className={`text-xs ${theme.separator.text}`} aria-hidden="true">
-            &#10022;
-          </span>
-        </span>
-      ))
-    )}
-  </div>
-);
+const ROTATE_EVERY_MS = 5000;
 
 /**
- * Scrolling announcement marquee rendered below the Navbar. Pulls the
- * vendor's active announcements from the backend - renders nothing when
- * there are none (or the feature is off/errors) rather than showing
- * placeholder text.
+ * Announcement strip rendered below the Navbar. Pulls the vendor's active
+ * announcements from the backend - renders nothing when there are none (or the
+ * feature is off/errors) rather than showing placeholder text.
+ *
+ * Company Settings > Rotate Announcements:
+ * - off: the first announcement, standing still.
+ * - on:  every active announcement in turn, a new one every 5s with a short
+ *        fade. Runs on its own timer (not on an animation loop), so it still
+ *        rotates for visitors who have animations turned off; pointing at the
+ *        bar pauses it so a shopper can finish reading.
  */
 const AnnouncementBar = () => {
   const { announcements, loading, isRotating } = useStorefrontAnnouncements();
   const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (!isRotating || paused) return undefined;
+    const timer = setInterval(() => setIndex((i) => i + 1), ROTATE_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [isRotating, paused]);
 
   if (loading || announcements.length === 0) return null;
 
-  // Rotation off: just the first announcement. Rotation on: one announcement
-  // per marquee pass, advancing each time the scroll animation loops.
-  const visible = [announcements[isRotating ? index % announcements.length : 0]];
+  const position = isRotating ? index % announcements.length : 0;
+  const announcement = announcements[position];
 
   return (
-    <div className={`group overflow-hidden border-b py-2.5 ${theme.bar.background} ${theme.bar.border}`}>
-      <div
-        className="flex w-max animate-marquee group-hover:[animation-play-state:paused]"
-        onAnimationIteration={isRotating ? () => setIndex((i) => i + 1) : undefined}
+    <div
+      className={`border-b px-4 py-2.5 ${theme.bar.background} ${theme.bar.border}`}
+      onMouseEnter={isRotating ? () => setPaused(true) : undefined}
+      onMouseLeave={isRotating ? () => setPaused(false) : undefined}
+      aria-live={isRotating ? 'polite' : undefined}
+    >
+      <p
+        // A new key restarts the fade-in each time the announcement changes.
+        key={isRotating ? `${position}-${announcement._id ?? ''}` : 'static'}
+        className={`max-w-7xl mx-auto text-center text-sm font-medium line-clamp-2 ${isRotating ? 'animate-fade-in' : ''} ${theme.bar.text}`}
+        style={announcement.fontColor ? { color: announcement.fontColor } : undefined}
       >
-        <MarqueeItems announcements={visible} />
-        <MarqueeItems announcements={visible} hidden />
-      </div>
+        {announcement.heading ? `${announcement.heading}: ` : ''}
+        {announcement.content}
+      </p>
     </div>
   );
 };

@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @keyframes marquee {
   from {
     transform: translateX(0);
@@ -44,6 +55,10 @@
     animation: marquee 25s linear infinite;
   }
 
+  .animate-fade-in {
+    animation: fade-in 0.4s ease-out;
+  }
+
   .animate-float {
     animation: float3d 6s ease-in-out infinite;
   }
@@ -81,6 +96,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-marquee,
+  .animate-fade-in,
   .animate-float,
   .animate-float-slow,
   .animate-spin-slow {
