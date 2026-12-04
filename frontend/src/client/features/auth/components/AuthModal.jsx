@@ -5,7 +5,6 @@ import { getRegistrationConfig, getForgotPasswordConfig, requestPasswordResetOtp
 import { useSignupLocations } from '../hooks/useSignupLocations';
 import { useToast } from '../../../../components/common/Toast';
 import { useStorefrontCompanySettings } from '../../companySettings/hooks/useStorefrontCompanySettings';
-import htmLogo from '../../../../assets/htm_logo.jpeg';
 
 const inputClass =
   'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500';
@@ -90,7 +89,8 @@ const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
   const { login, register } = useAuth();
   const toast = useToast();
   const { companySettings } = useStorefrontCompanySettings();
-  const logoSrc = companySettings?.companyLogo?.url || htmLogo;
+  // No fallback image: a store without an uploaded logo shows just the title.
+  const logoSrc = companySettings?.companyLogo?.url || '';
   const logoAlt = companySettings?.companyName || 'Sign in';
   const [mode, setMode] = useState(initialMode);
   const [loading, setLoading] = useState(false);
@@ -311,7 +311,7 @@ const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
       onClose={resetAndClose}
       title={
         <span className="flex items-center gap-2.5">
-          <img src={logoSrc} alt={logoAlt} className="h-8 w-auto object-contain" />
+          {logoSrc && <img src={logoSrc} alt={logoAlt} className="h-8 w-auto object-contain" />}
           {MODE_TITLES[mode]}
         </span>
       }

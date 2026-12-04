@@ -57,7 +57,7 @@ const StorefrontSection = ({ draft, onChange, companyMaster, catalogues, setting
       <div className="border border-gray-200 rounded-lg p-3 space-y-3">
         <Switch
           label="Show Blog"
-          description="Add a Blog link to the storefront menu, beside Catalogue. It appears once at least one post is published."
+          description="Add a Blog link to the storefront menu. It appears once at least one post is published."
           checked={draft.showBlog}
           onChange={(e) => set({ showBlog: e.target.checked })}
           color={theme.switch.color}
