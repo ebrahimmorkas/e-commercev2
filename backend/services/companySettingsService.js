@@ -20,6 +20,7 @@ const { readStoredAsset } = require('./storedFileReader');
 const { LOW_STOCK_ALERT_FEATURE_FLAG } = require('../constants/inventoryConstants');
 const moduleMasterService = require('./moduleMasterService');
 const bankFieldTemplateService = require('./bankFieldTemplateService');
+const taxIdService = require('./taxIdService');
 
 // The store currency (every price is entered in it - see currencyService.js)
 // must be an active currency of a country the vendor serves
@@ -196,6 +197,29 @@ const prepareBankDetails = async (vendorId, data, companyMasterData, websiteMast
         return common.returnResult(true, 200, 'Bank details ready to save', {
             bankDetails: bankFieldTemplateService.mergeCountryValues(existingSettings?.bankDetails, storeCountryId, newValues)
         });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// The seller's tax registration number (Invoice tab) must match the format of the
+// store country the document will END UP with: UAE TRN, India GSTIN, or a generic
+// Tax ID (see constants/taxIdConstants.js). Normalizes data.taxRegistrationNumber
+// in place (trimmed, upper-cased for GSTIN). Returns null when fine, otherwise a
+// 400 whose meta.errors names the field so the admin page can jump to its tab.
+const validateTaxRegistrationNumber = async (data, existingSettings = null) => {
+    try {
+        if (data.taxRegistrationNumber === undefined || data.taxRegistrationNumber === null) return null;
+        const storeCountryId = (data.storeCountryId !== undefined ? data.storeCountryId : existingSettings?.storeCountryId) || null;
+        const { profile } = await taxIdService.fetchTaxIdProfileForCountry(storeCountryId);
+        const check = taxIdService.checkTaxId(data.taxRegistrationNumber, profile);
+        if (!check.isValid) {
+            return common.returnResult(false, 400, check.message, {
+                errors: [{ field: 'taxRegistrationNumber', message: check.message }]
+            });
+        }
+        data.taxRegistrationNumber = check.value || null;
+        return null;
     } catch (err) {
         throw err;
     }
@@ -400,6 +424,11 @@ const createCompanySettings = async (vendorId, userId, data, files, companyMaste
             return storeCurrencyFailure;
         }
 
+        const taxIdFailure = await validateTaxRegistrationNumber(data);
+        if (taxIdFailure) {
+            return taxIdFailure;
+        }
+
         const orderStepFailure = await validateOrderStepSettings(data, companyMasterData, websiteMasterData);
         if (orderStepFailure) {
             return orderStepFailure;
@@ -498,6 +527,11 @@ const updateCompanySettings = async (vendorId, userId, data, files, companyMaste
         const storeCurrencyFailure = await validateStoreCurrency(data, companyMasterData, settings);
         if (storeCurrencyFailure) {
             return storeCurrencyFailure;
+        }
+
+        const taxIdFailure = await validateTaxRegistrationNumber(data, settings);
+        if (taxIdFailure) {
+            return taxIdFailure;
         }
 
         const orderStepFailure = await validateOrderStepSettings(data, companyMasterData, websiteMasterData, settings);

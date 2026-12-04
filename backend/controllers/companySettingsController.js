@@ -222,7 +222,8 @@ const createCompanySettings = async (req, res) => {
             vendorId, req.user._id, payload, req.files, companyMasterData, websiteMasterData
         );
         if (!result.isSuccess) {
-            return common.sendError(res, result.statusCode, result.message);
+            // meta.errors (when present) names the failing fields, e.g. taxRegistrationNumber.
+            return common.sendError(res, result.statusCode, result.message, result.meta?.errors || null);
         }
         return common.sendSuccess(res, result.statusCode, result.message, withEmailFeatureAccess(req, formatCompanySettingsForResponse(result.meta.settings)));
     } catch (error) {
@@ -247,7 +248,8 @@ const updateCompanySettings = async (req, res) => {
             vendorId, req.user._id, payload, req.files, companyMasterData, websiteMasterData
         );
         if (!result.isSuccess) {
-            return common.sendError(res, result.statusCode, result.message);
+            // meta.errors (when present) names the failing fields, e.g. taxRegistrationNumber.
+            return common.sendError(res, result.statusCode, result.message, result.meta?.errors || null);
         }
         return common.sendSuccess(res, result.statusCode, result.message, withEmailFeatureAccess(req, formatCompanySettingsForResponse(result.meta.settings)));
     } catch (error) {

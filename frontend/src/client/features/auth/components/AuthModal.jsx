@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth';
 import { getRegistrationConfig, getForgotPasswordConfig, requestPasswordResetOtp, resetPassword } from '../api/authApi';
 import { useSignupLocations } from '../hooks/useSignupLocations';
 import { useToast } from '../../../../components/common/Toast';
+import { getTaxIdProfile, taxIdError } from '../../../../utils/taxId';
 import { useStorefrontCompanySettings } from '../../companySettings/hooks/useStorefrontCompanySettings';
 
 const inputClass =
@@ -101,6 +102,9 @@ const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
   // Settings choice). Off until the API says otherwise, and stays off if the call fails,
   // so a config hiccup can never block signup.
   const [taxRegistrationEnabled, setTaxRegistrationEnabled] = useState(false);
+  // The vendor's store country decides what the tax number is: TRN (UAE), GSTIN (India) or a generic Tax ID.
+  const [taxIdCountryCode, setTaxIdCountryCode] = useState(null);
+  const taxIdProfile = getTaxIdProfile(taxIdCountryCode);
   // Whether this vendor lets customers sign up without a city ("Make City Optional" in
   // Company Settings). Required until the API says otherwise - the server enforces it anyway.
   const [cityOptional, setCityOptional] = useState(false);
@@ -144,6 +148,7 @@ const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
       .then((config) => {
         if (cancelled) return;
         setTaxRegistrationEnabled(config?.taxRegistrationEnabled === true);
+        setTaxIdCountryCode(config?.taxIdCountryCode || null);
         setCityOptional(config?.cityOptional === true);
         setWhatsappOptional(config?.whatsappOptional === true);
       })
@@ -282,6 +287,12 @@ const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
     if (taxRegistrationEnabled && registerPayload.isTaxRegistered) {
       registerPayload.businessFullName = registerPayload.businessFullName.trim();
       registerPayload.trn = registerPayload.trn.trim();
+      const taxIdProblem = taxIdError(registerPayload.trn, taxIdProfile);
+      if (taxIdProblem) {
+        setLoading(false);
+        setError(taxIdProblem);
+        return;
+      }
     } else {
       delete registerPayload.isTaxRegistered;
       delete registerPayload.businessFullName;
@@ -627,16 +638,15 @@ const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
                   />
                   <input
                     type="text"
-                    inputMode="numeric"
-                    placeholder="TRN (15 digits)"
+                    inputMode={taxIdProfile.inputMode}
+                    aria-label={taxIdProfile.fullLabel}
+                    placeholder={`${taxIdProfile.label} (${taxIdProfile.placeholder})`}
                     value={registerForm.trn}
-                    onChange={(e) => setRegisterForm((f) => ({ ...f, trn: e.target.value.replace(/\D/g, '') }))}
+                    onChange={(e) => setRegisterForm((f) => ({ ...f, trn: taxIdProfile.sanitize(e.target.value) }))}
                     className={inputClass}
                     required
-                    minLength={15}
-                    maxLength={15}
-                    pattern="\d{15}"
-                    title="TRN must be exactly 15 digits"
+                    maxLength={taxIdProfile.maxLength}
+                    title={taxIdProfile.invalidMessage}
                     disabled={loading}
                   />
                 </>

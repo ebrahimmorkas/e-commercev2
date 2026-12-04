@@ -205,7 +205,7 @@ const StorefrontSection = ({ draft, onChange, companyMaster, catalogues, setting
         <div className="border border-gray-200 rounded-lg p-3">
           <Switch
             label="Ask for Tax Registration at Signup"
-            description="Show an optional 'I am tax registered' checkbox on the customer signup form. When a customer ticks it, they must also enter a Business Full Name and a 15-digit TRN."
+            description="Show an optional 'I am tax registered' checkbox on the customer signup form. When a customer ticks it, they must also enter a Business Full Name and their tax number (TRN in the UAE, GSTIN in India - by your store country on the General tab)."
             checked={draft.isTaxRegistrationOnSignupEnabled}
             onChange={(e) => set({ isTaxRegistrationOnSignupEnabled: e.target.checked })}
             color={theme.switch.color}

@@ -9,6 +9,7 @@ const counterService = require('./counterService');
 const emailService = require('./emailService');
 const invoicePdfService = require('./invoicePdfService');
 const bankFieldTemplateService = require('./bankFieldTemplateService');
+const taxIdService = require('./taxIdService');
 const common = require('../utils/common');
 const logger = require('../utils/logger');
 const { amountInWords } = require('../utils/amountInWords');
@@ -246,6 +247,8 @@ const issueInvoiceForOrder = async (order, { companySettingsData, companyMasterD
 
         const sequence = await counterService.getNextSequenceValue(vendorId, `invoiceNumber:${year}`);
         const prefix = (companySettingsData?.invoicePrefix || DEFAULT_INVOICE_PREFIX).toUpperCase();
+        // What the tax numbers are called (TRN / GSTIN / Tax ID), by the store country at issue time.
+        const { profile: taxIdProfile } = await taxIdService.fetchTaxIdProfileForCountry(companySettingsData?.storeCountryId);
 
         try {
             const invoice = await Invoice.create({
@@ -259,6 +262,7 @@ const issueInvoiceForOrder = async (order, { companySettingsData, companyMasterD
                 issuedAt,
                 isTaxInvoice: !!seller.trn,
                 taxLabel,
+                taxIdLabel: taxIdProfile.label,
                 seller,
                 bank: await buildBank(companySettingsData),
                 declaration: companySettingsData?.invoiceDeclaration || null,

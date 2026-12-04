@@ -90,9 +90,9 @@ const companySettingsFieldsSchema = {
     isTaxRegistrationOnSignupEnabled: Joi.boolean().label('Ask for tax registration at signup'),
     isCityOptional: Joi.boolean().label('Make city optional'),
     // Seller-side invoice details (see invoiceService.js). All optional; blank clears them.
-    taxRegistrationNumber: Joi.string().trim().pattern(/^\d{15}$/).allow('', null)
-        .messages({ 'string.pattern.base': '{{#label}} must be exactly 15 digits.' })
-        .label('Tax Registration Number (TRN)'),
+    // Format depends on the store country (UAE TRN / India GSTIN / other) - checked
+    // in companySettingsService.validateTaxRegistrationNumber.
+    taxRegistrationNumber: Joi.string().trim().max(20).allow('', null).label('Tax registration number'),
     invoicePrefix: Joi.string().trim().uppercase().pattern(/^[A-Z0-9]{1,10}$/).allow('', null)
         .messages({ 'string.pattern.base': '{{#label}} may only contain letters and numbers (up to 10).' })
         .label('Invoice prefix'),
