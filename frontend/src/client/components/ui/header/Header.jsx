@@ -304,7 +304,7 @@ const Header = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3">
         <div className="flex items-center gap-4">
           <a href={homeHref} className="shrink-0 flex items-center">
-            <img src={logoSrc} alt={logoAlt} className={theme.logo.className} />
+            {logoSrc && <img src={logoSrc} alt={logoAlt} className={theme.logo.className} />}
           </a>
 
           <SearchBar onSearch={onSearch} onProductSelect={onProductSelect} onPanelOpenChange={onSearchPanelChange} className="hidden sm:block flex-1" />

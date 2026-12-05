@@ -76,6 +76,7 @@ const companySettingsFieldsSchema = {
     contactAddress: Joi.string().trim().max(300).allow('', null).label('Contact address'),
     showAnnouncements: Joi.boolean().label('Show announcements'),
     showBlog: Joi.boolean().label('Show blog'),
+    showCatalogue: Joi.boolean().label('Show catalogue'),
     whatsappNumber: Joi.string().trim().pattern(phonePattern).allow('', null).label('WhatsApp chat number'),
     showFloatingWhatsapp: Joi.boolean().label('Show WhatsApp button'),
     showFloatingInstagram: Joi.boolean().label('Show Instagram button'),
@@ -89,9 +90,9 @@ const companySettingsFieldsSchema = {
     isTaxRegistrationOnSignupEnabled: Joi.boolean().label('Ask for tax registration at signup'),
     isCityOptional: Joi.boolean().label('Make city optional'),
     // Seller-side invoice details (see invoiceService.js). All optional; blank clears them.
-    taxRegistrationNumber: Joi.string().trim().pattern(/^\d{15}$/).allow('', null)
-        .messages({ 'string.pattern.base': '{{#label}} must be exactly 15 digits.' })
-        .label('Tax Registration Number (TRN)'),
+    // Format depends on the store country (UAE TRN / India GSTIN / other) - checked
+    // in companySettingsService.validateTaxRegistrationNumber.
+    taxRegistrationNumber: Joi.string().trim().max(20).allow('', null).label('Tax registration number'),
     invoicePrefix: Joi.string().trim().uppercase().pattern(/^[A-Z0-9]{1,10}$/).allow('', null)
         .messages({ 'string.pattern.base': '{{#label}} may only contain letters and numbers (up to 10).' })
         .label('Invoice prefix'),
@@ -249,6 +250,11 @@ const sendTestEmailSchema = Joi.object({
     to: Joi.string().trim().lowercase().email().allow('', null).label('Send the test to')
 });
 
+// POST /catalogues - the name customers pick from the storefront menu.
+const addCatalogueSchema = Joi.object({
+    name: Joi.string().trim().min(1).max(60).required().label('Catalogue name')
+});
+
 const emailContentIdParamSchema = Joi.object({
     id: objectId().required().label('Id')
 });
@@ -264,6 +270,7 @@ module.exports = {
     sendTestEmailSchema,
     addEmailAttachmentSchema,
     addEmailImageSchema,
+    addCatalogueSchema,
     emailContentIdParamSchema,
     createCompanySettingsSchema,
     updateCompanySettingsSchema,

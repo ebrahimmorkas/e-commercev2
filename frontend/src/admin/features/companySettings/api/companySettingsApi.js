@@ -148,15 +148,23 @@ export default {
   sendTestEmail,
 };
 
-// --- Storefront tab: catalogue PDF -----------------------------------------
-// Saved immediately (not through create/update). Each returns { catalogue }
-// ({ originalName, size, uploadedAt } or null).
+// --- Storefront tab: catalogue PDFs ----------------------------------------
+// Saved immediately (not through create/update). Each returns { catalogues }
+// ([{ _id, name, originalName, size, uploadedAt }]).
 
-/** @param {File} file - a PDF */
-export const uploadCatalogue = (file) => {
+/**
+ * @param {File} file - a PDF
+ * @param {string} name - the name customers pick from the storefront menu
+ */
+export const addCatalogue = (file, name) => {
   const formData = new FormData();
+  formData.append('name', name);
   formData.append('file', file);
-  return apiRequest(`${BASE}/catalogue`, { method: 'POST', body: formData });
+  return apiRequest(`${BASE}/catalogues`, { method: 'POST', body: formData });
 };
 
-export const removeCatalogue = () => apiRequest(`${BASE}/catalogue`, { method: 'DELETE' });
+export const removeCatalogue = (id) => apiRequest(`${BASE}/catalogues/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/** Public link to one catalogue (the storefront's download route). */
+export const catalogueDownloadUrl = (id) =>
+  `${import.meta.env.VITE_API_BASE_URL || '/api'}${BASE}/catalogues/${encodeURIComponent(id)}/download`;

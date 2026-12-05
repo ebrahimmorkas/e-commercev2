@@ -1,4 +1,5 @@
 const authService = require('../services/authService');
+const taxIdService = require('../services/taxIdService');
 const { sendSuccess, sendError, checkFeatureOnOrOff, encodeId, tryDecodeId } = require('../utils/common');
 const { logInfo, logException, logWarning } = require('../utils/logger');
 const { accessTokenCookieOptions, refreshTokenCookieOptions, guestCartCookieOptions, knownUserIdCookieOptions, locationCookieOptions } = require('../utils/cookieOptions');
@@ -47,8 +48,9 @@ const getDeviceMeta = (req) => ({
     ip: req.ip || req.connection?.remoteAddress || 'unknown'
 });
 
-// TRN = Tax Registration Number: exactly 15 digits (UAE FTA format).
-const TRN_PATTERN = /^\d{15}$/;
+// The business customer's tax number follows the vendor's store country
+// (UAE TRN, India GSTIN, otherwise a generic Tax ID) - see constants/taxIdConstants.js.
+const fetchVendorTaxIdProfile = (req) => taxIdService.fetchTaxIdProfileForCountry(req.companySettingsData?.storeCountryId);
 const BUSINESS_FULL_NAME_MAX_LENGTH = 100;
 
 // Three gates, all must be on: the global WebsiteMaster flag, the vendor's
@@ -84,8 +86,13 @@ const isWhatsappOptional = (req) => req.companyMasterData?.isWhatsappNumberOptio
 // booleans are exposed, never the rest of the vendor's settings.
 const getRegistrationConfig = async (req, res) => {
     try {
+        const taxRegistrationEnabled = await isTaxRegistrationEnabled(req);
+        // Which tax number format the signup form asks for (ISO country code; the
+        // storefront maps it to a label and check, see frontend/src/utils/taxId.js).
+        const taxIdCountryCode = taxRegistrationEnabled ? (await fetchVendorTaxIdProfile(req)).isoCode : null;
         return sendSuccess(res, 200, 'Registration config fetched successfully', {
-            taxRegistrationEnabled: await isTaxRegistrationEnabled(req),
+            taxRegistrationEnabled,
+            taxIdCountryCode,
             cityOptional: isCityOptional(req),
             whatsappOptional: isWhatsappOptional(req)
         });
@@ -121,16 +128,18 @@ const register = async (req, res) => {
         let taxDetails = { isTaxRegistered: false };
         if (isTaxRegistered === true && await isTaxRegistrationEnabled(req)) {
             const cleanBusinessName = typeof businessFullName === 'string' ? businessFullName.trim() : '';
-            const cleanTrn = typeof trn === 'string' ? trn.trim() : '';
+            const { profile: taxIdProfile } = await fetchVendorTaxIdProfile(req);
+            const taxIdCheck = taxIdService.checkTaxId(trn, taxIdProfile);
+            const cleanTrn = taxIdCheck.value;
             if (!cleanBusinessName || !cleanTrn) {
-                logInfo(0, 1, 'Register failed - tax registered without business name/TRN', { username, email });
-                return sendError(res, 400, 'Business full name and TRN are required when registering as tax registered');
+                logInfo(0, 1, 'Register failed - tax registered without business name/tax number', { username, email });
+                return sendError(res, 400, `Business full name and ${taxIdProfile.label} are required when registering as tax registered`);
             }
             if (cleanBusinessName.length > BUSINESS_FULL_NAME_MAX_LENGTH) {
                 return sendError(res, 400, `Business full name cannot exceed ${BUSINESS_FULL_NAME_MAX_LENGTH} characters`);
             }
-            if (!TRN_PATTERN.test(cleanTrn)) {
-                return sendError(res, 400, 'TRN must be exactly 15 digits');
+            if (!taxIdCheck.isValid) {
+                return sendError(res, 400, taxIdCheck.message);
             }
             taxDetails = { isTaxRegistered: true, businessFullName: cleanBusinessName, trn: cleanTrn };
         }

@@ -4,12 +4,9 @@
  * Colors are pulled from the HTM logo (gold/amber lettering, navy "T", white
  * background). To re-theme the Header, edit this file only.
  */
-import htmLogo from '../../../../../assets/htm_logo.jpeg';
-
 const theme = {
+  // The logo image itself comes from Company Settings (Header.jsx); nothing shows when none is uploaded.
   logo: {
-    src: htmLogo,
-    alt: 'HTM',
     className: 'h-16 sm:h-20 w-auto object-contain',
   },
   header: {

@@ -432,7 +432,7 @@ const reportCheckoutPaymentIssue = async (vendorId, userId, vendorData, websiteM
             ['Customer phone', user?.phone_no],
             ['Customer WhatsApp', user?.whatsapp_no],
             ['Customer location', [location.cityName || user?.city, location.stateName || user?.state, location.countryName || user?.country].filter(Boolean).join(', ')],
-            ['Business name / TRN', [user?.businessFullName, user?.trn].filter(Boolean).join(' / ')],
+            ['Business name / tax number',[user?.businessFullName, user?.trn].filter(Boolean).join(' / ')],
             ['Customer id', String(userId)],
             ['Cart total shown at checkout', report.cartTotal],
             ['Items in cart', report.itemCount != null ? String(report.itemCount) : null],

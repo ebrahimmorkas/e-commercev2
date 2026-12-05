@@ -13,8 +13,9 @@ const DEFAULT_PREFIX = 'SI';
  * @param {Object} props.draft
  * @param {(patch: Object) => void} props.onChange
  * @param {Object} [props.errors] - field errors keyed by draft field
+ * @param {Object} props.taxIdProfile - the store country's tax number rules (utils/taxId.js)
  */
-const InvoiceSection = ({ draft, onChange, errors = {} }) => {
+const InvoiceSection = ({ draft, onChange, errors = {}, taxIdProfile }) => {
   const set = (patch) => onChange(patch);
   const yearSuffix = String(new Date().getFullYear()).slice(-2);
   const previewPrefix = (draft.invoicePrefix || DEFAULT_PREFIX).toUpperCase();
@@ -28,17 +29,17 @@ const InvoiceSection = ({ draft, onChange, errors = {} }) => {
 
       <div>
         <InputField
-          label="Tax Registration Number (TRN)"
+          label={taxIdProfile.fullLabel}
           name="taxRegistrationNumber"
-          placeholder="15 digits"
-          inputMode="numeric"
-          maxLength={15}
+          placeholder={taxIdProfile.placeholder}
+          inputMode={taxIdProfile.inputMode}
+          maxLength={taxIdProfile.maxLength}
           value={draft.taxRegistrationNumber}
-          onChange={(e) => set({ taxRegistrationNumber: e.target.value.replace(/\D/g, '') })}
+          onChange={(e) => set({ taxRegistrationNumber: taxIdProfile.sanitize(e.target.value) })}
           error={errors.taxRegistrationNumber}
         />
         <p className={`mt-1 text-xs ${theme.text.muted}`}>
-          Printed in the invoice header. Leave it blank if your business is not tax registered - the document is then titled
+          Printed in the invoice header. Leave it blank if your business is not {taxIdProfile.notRegisteredText} - the document is then titled
           &ldquo;Invoice&rdquo; instead of &ldquo;Tax Invoice&rdquo;.
         </p>
       </div>

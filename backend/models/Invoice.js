@@ -82,6 +82,10 @@ const invoiceSchema = new mongoose.Schema(
         isTaxInvoice: { type: Boolean, required: true, default: false },
         // What the tax is called on the document ("VAT", "GST", or a generic "Tax")
         taxLabel: { type: String, trim: true, default: 'Tax' },
+        // What the seller's / buyer's tax number is called on the document ("TRN" in the
+        // UAE, "GSTIN" in India, "Tax ID" elsewhere), fixed at issue time. Invoices issued
+        // before this field existed were all UAE-style, hence the default.
+        taxIdLabel: { type: String, trim: true, default: 'TRN' },
 
         seller: {
             type: new mongoose.Schema(

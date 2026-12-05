@@ -110,7 +110,7 @@ const buildHeader = (invoice, hasLogo) => {
         ...seller.addressLines.map((line) => ({ text: line })),
         ...(regionLine ? [{ text: regionLine }] : []),
         ...(contactParts.length ? [{ text: contactParts.join('     ') }] : []),
-        ...(seller.trn ? [{ text: `TRN: ${seller.trn}`, bold: true, margin: [0, 2, 0, 0] }] : [])
+        ...(seller.trn ? [{ text: `${invoice.taxIdLabel || 'TRN'}: ${seller.trn}`, bold: true, margin: [0, 2, 0, 0] }] : [])
     ];
 
     return {
@@ -132,7 +132,7 @@ const buildInfoBox = (invoice, document = 'invoice') => {
         ...(buyer.contactPerson ? [{ text: `Contact person: ${buyer.contactPerson}` }] : []),
         ...(buyer.phone ? [{ text: `Contact: ${buyer.phone}` }] : []),
         ...(buyer.email ? [{ text: `E-Mail: ${buyer.email}` }] : []),
-        ...(buyer.trn ? [{ text: `TRN: ${buyer.trn}`, bold: true }] : []),
+        ...(buyer.trn ? [{ text: `${invoice.taxIdLabel || 'TRN'}: ${buyer.trn}`, bold: true }] : []),
         ...(invoice.placeOfSupply ? [{ text: `Place of supply: ${invoice.placeOfSupply}`, margin: [0, 3, 0, 0] }] : [])
     ];
 

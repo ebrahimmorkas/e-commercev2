@@ -67,7 +67,10 @@ export const useCompanySettings = () => {
     fetchAll();
   }, [fetchAll]);
 
-  const save = async (fields, files) => {
+  // onValidationErrors (optional): receives the server's per-field errors
+  // ([{ field, message }]) instead of the generic toast, so the page can jump
+  // to the tab that needs fixing.
+  const save = async (fields, files, { onValidationErrors } = {}) => {
     setSaving(true);
     try {
       let result;
@@ -93,6 +96,11 @@ export const useCompanySettings = () => {
       toast.success(usedUpdate ? 'Company settings updated successfully' : 'Company settings created successfully');
       return true;
     } catch (err) {
+      const fieldErrors = Array.isArray(err.errors) ? err.errors.filter((e) => e?.message) : [];
+      if (onValidationErrors && fieldErrors.length > 0) {
+        onValidationErrors(fieldErrors);
+        return false;
+      }
       // Validation failures carry the exact per-field reasons in err.errors.
       const details = Array.isArray(err.errors)
         ? err.errors.map((e) => e?.message).filter(Boolean).join('. ')

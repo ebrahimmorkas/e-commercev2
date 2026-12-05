@@ -158,6 +158,7 @@ const COMPANY_MASTER = {
     fileUploadSize: MAX_IMAGE_MB,
     isPDFDownloadableFeatureOn: true,
     isCatalogueDownloadFeatureOn: true,
+    numberOfCataloguesAllowed: 10,
     isFooterAboutSectionOn: true,
     isWhatsappNumberOptionalOnSignup: false,
 

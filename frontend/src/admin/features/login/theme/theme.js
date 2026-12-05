@@ -4,12 +4,9 @@
  * Every component should pull its colors from here instead of hardcoding
  * Tailwind color classes inline. To re-theme the app, edit this file only.
  */
-import htmLogo from '../../../../assets/htm_logo.jpeg';
-
 const theme = {
+  // The logo image itself comes from Company Settings (useLoginLogo); nothing shows when none is uploaded.
   logo: {
-    src: htmLogo,
-    alt: 'HTM',
     className: 'w-36 h-32 rounded-full object-cover ring-4 ring-white shadow-lg',
   },
   page: {

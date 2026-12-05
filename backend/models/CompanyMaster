@@ -142,12 +142,18 @@ const companyMasterSchema = mongoose.Schema({
         type: Boolean,
         default: true
     },
-    // Storefront "Download catalogue" navbar icon; the vendor uploads the PDF
-    // in Company Settings. Off by default (per-vendor entitlement); no
-    // WebsiteMaster counterpart.
+    // Storefront "Catalogue" navbar menu; the vendor uploads named PDFs in
+    // Company Settings and customers pick one to download. Off by default
+    // (per-vendor entitlement); no WebsiteMaster counterpart.
     isCatalogueDownloadFeatureOn: {
         type: Boolean,
         default: false
+    },
+    // How many catalogues the vendor may keep at once; null = no limit.
+    numberOfCataloguesAllowed: {
+        type: Number,
+        min: 0,
+        default: 10
     },
     // Storefront footer's logo + "About Us" blurb. On by default (existing
     // behaviour); a vendor-level switch only, no WebsiteMaster counterpart.

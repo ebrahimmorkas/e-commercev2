@@ -4,7 +4,7 @@ import { ChevronDownIcon, MenuIcon, CloseIcon } from './icons';
 import { useStorefrontCategories } from '../../../features/categories/hooks/useStorefrontCategories';
 import { useStorefrontBrands } from '../../../features/brands/hooks/useStorefrontBrands';
 import { useStorefrontCompanySettings } from '../../../features/companySettings/hooks/useStorefrontCompanySettings';
-import { CATALOGUE_DOWNLOAD_URL, downloadCatalogue } from '../../../features/companySettings/api/companySettingsApi';
+import { catalogueDownloadUrl, downloadCatalogue } from '../../../features/companySettings/api/companySettingsApi';
 import { useToast } from '../../../../components/common/Toast';
 
 const NAV_ITEMS = [
@@ -109,6 +109,159 @@ const CategoryPanel = ({ categoryTree = [], loading }) => {
   );
 };
 
+// Names typed in ALL CAPS read as shouting in the menu; show them as Title
+// Case instead. Names with any deliberate mixed casing are left untouched.
+const SMALL_WORDS = new Set(['and', 'or', 'of', 'the', 'in', 'for', 'with']);
+const displayName = (name = '') => {
+  if (!/[A-Z]/.test(name) || name !== name.toUpperCase()) return name;
+  return name
+    .toLowerCase()
+    .replace(/[a-z][a-z']*/g, (word, offset) =>
+      offset > 0 && SMALL_WORDS.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1)
+    );
+};
+
+// Category image, or a soft amber tile with the first letter when none is uploaded.
+const CategoryThumb = ({ category, className }) => {
+  const url = category.image?.url;
+  const name = displayName(category.categoryName);
+  return url ? (
+    <img src={url} alt="" loading="lazy" className={`${className} object-cover bg-slate-50`} />
+  ) : (
+    <span
+      className={`${className} flex items-center justify-center bg-amber-50 text-amber-700 font-semibold`}
+      aria-hidden="true"
+    >
+      {name.trim().charAt(0).toUpperCase()}
+    </span>
+  );
+};
+
+const CategoryMegaPanelSkeleton = () => (
+  <div className="flex h-[26rem] animate-pulse" aria-hidden="true">
+    <div className="w-64 shrink-0 space-y-3 border-r border-slate-100 pr-6">
+      {Array.from({ length: 7 }).map((_, i) => (
+        <div key={i} className="h-4 rounded bg-slate-100" />
+      ))}
+    </div>
+    <div className="flex-1 grid grid-cols-3 gap-4 pl-8 content-start">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="flex items-center gap-3">
+          <div className="h-12 w-12 rounded-lg bg-slate-100" />
+          <div className="h-3 flex-1 rounded bg-slate-100" />
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+// Desktop Shop menu: top-level categories in a left rail; pointing at one
+// shows its sub-categories (with their images) on the right. A category with
+// no sub-categories gets a single "shop this category" card instead of a gap.
+const CategoryMegaPanel = ({ categoryTree = [], loading }) => {
+  const [activeId, setActiveId] = useState(null);
+
+  if (loading) return <CategoryMegaPanelSkeleton />;
+
+  if (categoryTree.length === 0) {
+    return <p className={`text-sm ${theme.panel.item}`}>No categories available yet.</p>;
+  }
+
+  const active = categoryTree.find((category) => category._id === activeId) || categoryTree[0];
+  const activeName = displayName(active.categoryName);
+
+  return (
+    <div className="flex h-[26rem]">
+      <div className="w-64 shrink-0 border-r border-slate-100 pr-4 flex flex-col">
+        <p className="px-3 pb-3 text-[11px] font-semibold tracking-widest uppercase text-slate-400">Shop by category</p>
+        <ul className="flex-1 overflow-y-auto space-y-0.5">
+          {categoryTree.map((category) => {
+            const isActive = category._id === active._id;
+            return (
+              <li key={category._id}>
+                <a
+                  href={`/category/${category._id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onMouseEnter={() => setActiveId(category._id)}
+                  onFocus={() => setActiveId(category._id)}
+                  className={`flex items-center justify-between gap-2 rounded-lg border-l-4 px-3 py-2 text-sm transition-colors duration-150 ${
+                    isActive
+                      ? 'border-amber-500 bg-amber-50 font-semibold text-slate-900'
+                      : 'border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="truncate">{displayName(category.categoryName)}</span>
+                  <ChevronDownIcon
+                    className={`w-3.5 h-3.5 shrink-0 -rotate-90 ${isActive ? 'text-amber-600' : 'text-slate-300'}`}
+                  />
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div className="flex-1 min-w-0 pl-8 flex flex-col">
+        <div className="flex items-baseline justify-between gap-4 pb-4 mb-4 border-b border-slate-100">
+          <h3 className={`text-lg font-semibold ${theme.panel.heading}`}>{activeName}</h3>
+          <a
+            href={`/category/${active._id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0 text-sm font-semibold text-amber-600 hover:text-amber-700"
+          >
+            View all →
+          </a>
+        </div>
+
+        {active.children.length > 0 ? (
+          <ul className="flex-1 overflow-y-auto grid grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 content-start pr-2">
+            {active.children.map((child) => (
+              <li key={child._id}>
+                <a
+                  href={`/category/${child._id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group flex items-center gap-3 rounded-lg p-2 transition-colors duration-150 hover:bg-amber-50"
+                >
+                  <CategoryThumb category={child} className="h-12 w-12 shrink-0 rounded-lg text-base" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-slate-700 group-hover:text-amber-700">
+                      {displayName(child.categoryName)}
+                    </span>
+                    {child.children.length > 0 && (
+                      <span className="block truncate text-xs text-slate-400">
+                        {child.children.map((grandchild) => displayName(grandchild.categoryName)).join(' · ')}
+                      </span>
+                    )}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="flex items-center gap-8">
+            <CategoryThumb category={active} className="h-44 w-60 shrink-0 rounded-xl text-5xl" />
+            <div>
+              <p className={`text-xl font-semibold ${theme.panel.heading}`}>{activeName}</p>
+              <p className="mt-1 text-sm text-slate-500">Browse every product in this category.</p>
+              <a
+                href={`/category/${active._id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-amber-600"
+              >
+                Shop {activeName} →
+              </a>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const BrandsPanelSkeleton = () => (
   <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 animate-pulse" aria-hidden="true">
     {Array.from({ length: 5 }).map((_, i) => (
@@ -143,10 +296,48 @@ const BrandsPanel = ({ brands = [], loading }) => {
   );
 };
 
+// One card per catalogue (named by the vendor in Company Settings); picking
+// one downloads its PDF. Real links too, so they work in a new tab.
+const CataloguePanel = ({ catalogues = [], onDownload, downloadingId }) => {
+  if (catalogues.length === 0) {
+    return <p className={`text-sm ${theme.panel.item}`}>No catalogues available yet.</p>;
+  }
+
+  return (
+    <div className="flex flex-wrap justify-center gap-4">
+      {catalogues.map((catalogue) => {
+        const isDownloading = downloadingId === catalogue._id;
+        return (
+          <a
+            key={catalogue._id}
+            href={catalogueDownloadUrl(catalogue._id)}
+            onClick={(event) => onDownload(event, catalogue)}
+            aria-busy={isDownloading}
+            title={`Download ${catalogue.name}`}
+            className={`w-[calc(50%-0.5rem)] sm:w-44 rounded-lg border px-4 py-4 text-center transition-shadow hover:shadow-md ${theme.brandCard.background} ${theme.brandCard.border} ${
+              isDownloading ? 'opacity-60 pointer-events-none' : ''
+            }`}
+          >
+            <p className={`text-sm font-bold break-words ${theme.brandCard.name}`}>{catalogue.name}</p>
+            <p className={`mt-1 text-xs ${theme.panel.item}`}>{isDownloading ? 'Downloading…' : 'Download PDF'}</p>
+          </a>
+        );
+      })}
+    </div>
+  );
+};
+
 const PANELS = {
   category: CategoryPanel,
   brands: BrandsPanel,
+  catalogue: CataloguePanel,
 };
+
+// The desktop hover panel swaps the stacked category columns (still used by the
+// mobile drawer) for a left-rail + detail layout.
+const DESKTOP_PANELS = { ...PANELS, category: CategoryMegaPanel };
+
+const CATALOGUE_NAV_ITEM = { key: 'catalogue', label: 'Catalogue' };
 
 const CLOSE_DELAY_MS = 150;
 
@@ -164,9 +355,11 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
   const { brands, loading: brandsLoading } = useStorefrontBrands();
   const brandPanelProps = { brands, loading: brandsLoading };
 
-  // The server only sets this when the feature is on for the vendor AND a PDF is uploaded.
+  // The server only lists catalogues while the feature is on for the vendor,
+  // the vendor shows them, and at least one PDF is uploaded.
   const { companySettings } = useStorefrontCompanySettings();
-  const hasCatalogue = companySettings?.catalogueAvailable === true;
+  const catalogues = Array.isArray(companySettings?.catalogues) ? companySettings.catalogues : [];
+  const navItems = catalogues.length > 0 ? [...NAV_ITEMS, CATALOGUE_NAV_ITEM] : NAV_ITEMS;
   // The server only sets this when the blog is on at every level AND a post is published.
   const hasBlog = companySettings?.blogAvailable === true;
   const blogLabel = companySettings?.blogNavLabel || 'Blog';
@@ -178,14 +371,24 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
   };
   const toast = useToast();
 
-  const handleCatalogueClick = async (event) => {
+  const [downloadingId, setDownloadingId] = useState(null);
+  // A plain click downloads in place; modified clicks keep the link's default (new tab).
+  const handleCatalogueDownload = async (event, catalogue) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
+    if (downloadingId) return;
+    setDownloadingId(catalogue._id);
     try {
-      if (!(await downloadCatalogue())) toast.error('The catalogue is not available right now. Please try again later.');
+      if (!(await downloadCatalogue(catalogue._id, catalogue.name))) {
+        toast.error('This catalogue is not available right now. Please try again later.');
+      }
     } catch {
       toast.error('Could not download the catalogue. Please try again.');
+    } finally {
+      setDownloadingId(null);
     }
   };
+  const cataloguePanelProps = { catalogues, onDownload: handleCatalogueDownload, downloadingId };
 
   const [openKey, setOpenKey] = useState(null);
   const closeTimer = useRef(null);
@@ -251,11 +454,12 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
     setMobileExpandedKey(null);
   };
 
-  const Panel = openKey ? PANELS[openKey] : null;
+  const Panel = openKey ? DESKTOP_PANELS[openKey] : null;
 
   const getPanelProps = (key) => {
     if (key === 'category') return categoryPanelProps;
     if (key === 'brands') return brandPanelProps;
+    if (key === 'catalogue') return cataloguePanelProps;
     return {};
   };
 
@@ -279,7 +483,7 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
 
         {/* Desktop bar */}
         <ul className="hidden sm:flex items-center gap-1">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = openKey === item.key;
             const hasPanel = Boolean(PANELS[item.key]);
             return (
@@ -301,19 +505,6 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
               </li>
             );
           })}
-          {hasCatalogue && (
-            <li onMouseEnter={scheduleClose}>
-              <a
-                href={CATALOGUE_DOWNLOAD_URL}
-                onClick={handleCatalogueClick}
-                title="Download catalogue"
-                aria-label="Download catalogue"
-                className={`flex items-center gap-1.5 h-11 px-4 text-sm font-medium transition-colors duration-150 cursor-pointer ${theme.bar.text} ${theme.bar.hover}`}
-              >
-                Download Catalogue
-              </a>
-            </li>
-          )}
           {hasBlog && (
             <li onMouseEnter={scheduleClose}>
               <a
@@ -377,7 +568,7 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
               Home
             </a>
 
-            {NAV_ITEMS.filter((item) => PANELS[item.key]).map((item) => {
+            {navItems.filter((item) => PANELS[item.key]).map((item) => {
               const isExpanded = mobileExpandedKey === item.key;
               const Content = PANELS[item.key];
               return (
@@ -401,16 +592,6 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
                 </div>
               );
             })}
-
-            {hasCatalogue && (
-              <a
-                href={CATALOGUE_DOWNLOAD_URL}
-                onClick={(event) => { closeMobile(); handleCatalogueClick(event); }}
-                className={`flex items-center gap-2 px-3 py-3 mt-1 border-t rounded-lg text-sm font-medium transition-colors duration-150 ${theme.drawer.divider} ${theme.drawer.link}`}
-              >
-                Download Catalogue
-              </a>
-            )}
 
             {hasBlog && (
               <a

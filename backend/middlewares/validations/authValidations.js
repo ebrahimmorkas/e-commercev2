@@ -64,9 +64,9 @@ const registerSchema = Joi.object({
     city: Joi.string().trim().max(200).empty(['', null]).label('City'),
     isTaxRegistered: Joi.boolean().label('Tax registered'),
     businessFullName: Joi.string().trim().max(100).empty(['', null]).label('Business full name'),
-    // Its 15-digit format is checked in the controller, only when the tax
-    // details are actually honoured for this vendor.
-    trn: Joi.string().trim().max(50).empty(['', null]).label('TRN')
+    // Its format (UAE TRN / India GSTIN / other, by the vendor's store country) is
+    // checked in the controller, only when the tax details are honoured for this vendor.
+    trn: Joi.string().trim().max(50).empty(['', null]).label('Tax registration number')
 });
 
 module.exports = {

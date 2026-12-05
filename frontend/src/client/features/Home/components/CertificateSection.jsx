@@ -71,9 +71,9 @@ const CertificateSection = () => {
       type="button"
       onClick={() => setOpen(true)}
       title="View full size"
-      className="group block w-full cursor-zoom-in rounded-2xl border border-slate-200 bg-white p-3 shadow-xl shadow-slate-900/10 transition-transform duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-amber-900/15"
+      className="block cursor-zoom-in transition-transform duration-300 hover:-translate-y-1"
     >
-      <img src={imageUrl} alt="Certificate" loading="lazy" className="w-full max-h-[420px] rounded-lg bg-slate-50 object-contain" />
+      <img src={imageUrl} alt="Certificate" loading="lazy" className="block h-auto max-h-[420px] w-auto max-w-full" />
     </button>
   );
 
@@ -109,10 +109,10 @@ const CertificateSection = () => {
                 </span>
                 <p className="mt-5 text-3xl font-semibold leading-snug text-slate-900 whitespace-pre-line">{written}</p>
               </div>
-              <div className="w-full max-w-lg justify-self-end">{certificate}</div>
+              <div className="flex w-full justify-end">{certificate}</div>
             </div>
           ) : (
-            <div className="mx-auto max-w-lg">{certificate}</div>
+            <div className="flex justify-center">{certificate}</div>
           )}
         </div>
       </div>

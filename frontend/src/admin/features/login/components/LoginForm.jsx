@@ -3,6 +3,7 @@ import InputField from '../../../../components/common/InputField/InputField';
 import Button from '../../../../components/common/Buttons/Button';
 import { validations, required } from '../../../../utils/index';
 import theme from '../theme/theme';
+import { useLoginLogo } from '../hooks/useLoginLogo';
 
 /**
 
@@ -21,6 +22,7 @@ const LoginForm = ({
   onForgotPassword,
   className = '',
 }) => {
+  const logo = useLoginLogo();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -48,13 +50,15 @@ const LoginForm = ({
       className={`w-full min-h-screen flex items-center justify-center ${theme.page.background} px-4`}
     >
       <div
-        className={`relative w-full max-w-sm ${theme.card.background} rounded-xl shadow-md p-8 pt-19 ${className}`}
+        className={`relative w-full max-w-sm ${theme.card.background} rounded-xl shadow-md p-8 ${logo.src ? 'pt-19' : ''} ${className}`}
       >
-        <img
-          src={theme.logo.src}
-          alt={theme.logo.alt}
-          className={`${theme.logo.className} absolute -top-[70px] left-1/2 -translate-x-1/2 z-10`}
-        />
+        {logo.src && (
+          <img
+            src={logo.src}
+            alt={logo.alt}
+            className={`${theme.logo.className} absolute -top-[70px] left-1/2 -translate-x-1/2 z-10`}
+          />
+        )}
 
         <div className="mb-6 text-center">
           <h1 className={`text-2xl font-semibold ${theme.text.heading}`}>

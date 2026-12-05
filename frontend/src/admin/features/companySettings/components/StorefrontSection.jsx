@@ -11,7 +11,7 @@ import CatalogueCard from './CatalogueCard';
  * @param {(patch: Object) => void} props.onChange
  * @param {Object|null} props.companyMaster - CompanyMaster entitlement flags (isTaxRegistrationFeatureOn gates the signup switch)
  */
-const StorefrontSection = ({ draft, onChange, companyMaster, catalogue, settingsExist }) => {
+const StorefrontSection = ({ draft, onChange, companyMaster, catalogues, settingsExist }) => {
   const set = (patch) => onChange(patch);
 
   // Only the CompanyMaster half of the gate is visible here, same accepted limitation as
@@ -21,7 +21,15 @@ const StorefrontSection = ({ draft, onChange, companyMaster, catalogue, settings
 
   return (
     <div className="space-y-4">
-      {companyMaster?.isCatalogueDownloadFeatureOn && <CatalogueCard catalogue={catalogue} settingsExist={settingsExist} />}
+      {companyMaster?.isCatalogueDownloadFeatureOn && (
+        <CatalogueCard
+          catalogues={catalogues}
+          settingsExist={settingsExist}
+          maxCount={companyMaster?.numberOfCataloguesAllowed ?? null}
+          showCatalogue={draft.showCatalogue}
+          onShowCatalogueChange={(value) => set({ showCatalogue: value })}
+        />
+      )}
 
       {flagOn('isAnnouncementFeatureOn') && (
       <div className="border border-gray-200 rounded-lg p-3 space-y-3">
@@ -49,7 +57,7 @@ const StorefrontSection = ({ draft, onChange, companyMaster, catalogue, settings
       <div className="border border-gray-200 rounded-lg p-3 space-y-3">
         <Switch
           label="Show Blog"
-          description="Add a Blog link to the storefront menu, beside Download Catalogue. It appears once at least one post is published."
+          description="Add a Blog link to the storefront menu. It appears once at least one post is published."
           checked={draft.showBlog}
           onChange={(e) => set({ showBlog: e.target.checked })}
           color={theme.switch.color}
@@ -197,7 +205,7 @@ const StorefrontSection = ({ draft, onChange, companyMaster, catalogue, settings
         <div className="border border-gray-200 rounded-lg p-3">
           <Switch
             label="Ask for Tax Registration at Signup"
-            description="Show an optional 'I am tax registered' checkbox on the customer signup form. When a customer ticks it, they must also enter a Business Full Name and a 15-digit TRN."
+            description="Show an optional 'I am tax registered' checkbox on the customer signup form. When a customer ticks it, they must also enter a Business Full Name and their tax number (TRN in the UAE, GSTIN in India - by your store country on the General tab)."
             checked={draft.isTaxRegistrationOnSignupEnabled}
             onChange={(e) => set({ isTaxRegistrationOnSignupEnabled: e.target.checked })}
             color={theme.switch.color}
