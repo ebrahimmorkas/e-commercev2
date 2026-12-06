@@ -106,7 +106,8 @@ const addBanner = async (vendorId, bannerData, imageFile, videoFile, existingCou
         if (!precedence) {
             precedence = existingCount + 1;
         } else {
-            precedence = parseInt(precedence);
+            // Never leave a gap: the highest allowed slot is the one right after the last banner.
+            precedence = Math.min(Math.max(parseInt(precedence), 1), existingCount + 1);
             const conflictExists = await Banner.exists({
                 vendorId,
                 precedence,
@@ -216,9 +217,13 @@ const updateBanner = async (vendorId, bannerId, updateData, newImageFile, newVid
 
         const { name, status, startDate, endDate, isDefault, precedence } = updateData;
 
-        if (precedence !== undefined && parseInt(precedence) !== banner.precedence) {
+        // Never leave a gap: the highest slot is the number of banners the vendor has.
+        const totalBanners = precedence !== undefined ? await Banner.countDocuments({ vendorId, status: { $ne: 'D' } }) : 0;
+        const requestedPrecedence = precedence !== undefined ? Math.min(Math.max(parseInt(precedence), 1), totalBanners) : undefined;
+
+        if (requestedPrecedence !== undefined && requestedPrecedence !== banner.precedence) {
             const oldPrecedence = banner.precedence;
-            const newPrecedence = parseInt(precedence);
+            const newPrecedence = requestedPrecedence;
 
             await Banner.updateMany(
                 { vendorId, precedence: { $gt: oldPrecedence }, status: { $ne: 'D' }, _id: { $ne: bannerId } },
@@ -394,9 +399,11 @@ const bulkDeleteBanners = async (vendorId, userId, bannerIds) => {
 const fetchAllActiveBanners = async (vendorId) => {
     try {
         const banners = await Banner.find(
-            { vendorId, status: 'A', endDate: { $gte: new Date() } },
+            // Active only - the start/end window is applied per request by the controller (the
+            // result is cached for an hour, so a date filter here would go stale).
+            { vendorId, status: 'A' },
             null,
-            { sort: { isDefault: -1, precedence: 1 } }
+            { sort: { precedence: 1 } }
         );
         if(banners.length < 0) {
             return common.returnResult(false, 404, `No records to show`);
@@ -408,12 +415,76 @@ const fetchAllActiveBanners = async (vendorId) => {
     }
 };
 
+// A banner whose end date has passed is switched off (status 'I') so the admin's Status toggle
+// matches what shoppers see. The default banner is the exception: it's the fallback, so it keeps
+// its status. Returns how many were switched off (0 = nothing changed, cache left alone).
+const deactivateExpiredBanners = async (vendorId) => {
+    try {
+        const now = new Date();
+        const result = await Banner.updateMany(
+            { vendorId, status: 'A', isDefault: { $ne: true }, endDate: { $lt: now } },
+            { $set: { status: 'I', inactiveMarkedDate: now } }
+        );
+        if (result.modifiedCount > 0) {
+            logger.logInfo(result.modifiedCount, 0, 'Expired banners switched off', { vendorId });
+            await invalidateBannerCache(vendorId);
+        }
+        return result.modifiedCount;
+    } catch (err) {
+        throw err;
+    }
+};
+
+const DEFAULT_BANNER_RUN_MONTHS = 3;
+
+// The vendor's default banner is the fallback: normally kept switched off while a campaign
+// banner runs. Called when NO banner is live (campaign ended or was switched off) - the default
+// is switched on, starts now and runs for DEFAULT_BANNER_RUN_MONTHS (it checks for a live banner
+// itself, so it is safe to call at any time). One atomic update, so
+// simultaneous shopper requests can't each extend it again. Returns the banner, or null when
+// there is no default (or it is already live).
+const activateDefaultBannerIfNoneLive = async (vendorId) => {
+    try {
+        const now = new Date();
+
+        // Any banner currently live (on, and inside its start/end window)? Then there's nothing to do.
+        const anyLive = await Banner.exists({ vendorId, status: 'A', startDate: { $lte: now }, endDate: { $gte: now } });
+        if (anyLive) {
+            return null;
+        }
+
+        const endDate = new Date(now);
+        endDate.setMonth(endDate.getMonth() + DEFAULT_BANNER_RUN_MONTHS);
+
+        const banner = await Banner.findOneAndUpdate(
+            {
+                vendorId,
+                isDefault: true,
+                status: { $in: ['A', 'I'] },
+                // Only if it isn't live already - this is what makes a second request a no-op.
+                $or: [{ status: 'I' }, { startDate: { $gt: now } }, { endDate: { $lt: now } }]
+            },
+            { $set: { status: 'A', startDate: now, endDate, activeMarkedDate: now } },
+            { returnDocument: 'after' }
+        );
+        if (!banner) {
+            return null;
+        }
+
+        logger.logInfo(1, 0, 'No banner live - default banner switched on', { vendorId, bannerId: banner._id, endDate });
+        await invalidateBannerCache(vendorId);
+        return banner;
+    } catch (err) {
+        throw err;
+    }
+};
+
 const fetchAllBannersAdmin = async (vendorId) => {
     try {
         const banners = await Banner.find(
             { vendorId, status: { $in: ['A', 'I'] } },
             null,
-            { sort: { isDefault: -1, precedence: 1 } }
+            { sort: { precedence: 1 } }
         );
         if(banners.length < 0) {
             return common.returnResult(false, 404, `No records to show`);
@@ -446,6 +517,8 @@ module.exports = {
     bulkSetBannerStatus,
     bulkDeleteBanners,
     fetchAllActiveBanners,
+    activateDefaultBannerIfNoneLive,
+    deactivateExpiredBanners,
     fetchAllBannersAdmin,
     fetchBannerById
 };

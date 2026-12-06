@@ -11,6 +11,28 @@
   }
 }
 
+/* Hero banner slide change: the new slide fades in while easing from a slight zoom,
+   the old one fades out underneath it (see HomePage BannerStage). */
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes banner-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes marquee {
   from {
     transform: translateX(0);
@@ -59,6 +81,14 @@
     animation: fade-in 0.4s ease-out;
   }
 
+  .animate-banner-in {
+    animation: banner-in 1s ease-out both;
+  }
+
+  .animate-banner-out {
+    animation: banner-out 1s ease-in-out both;
+  }
+
   .animate-float {
     animation: float3d 6s ease-in-out infinite;
   }
@@ -97,6 +127,8 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-marquee,
   .animate-fade-in,
+  .animate-banner-in,
+  .animate-banner-out,
   .animate-float,
   .animate-float-slow,
   .animate-spin-slow {
