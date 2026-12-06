@@ -169,6 +169,14 @@ export const changeDeliveryDate = (id, deliveryDate) =>
 export const setOrderCourier = (id, courierId) =>
   apiRequest(`${BASE}/admin/${id}/courier`, { method: 'PATCH', body: { courierId } });
 
+/**
+ * Sets or clears ('' ) the manually entered tracking number.
+ * @param {string} id
+ * @param {string} trackingNumber
+ */
+export const setOrderTrackingNumber = (id, trackingNumber) =>
+  apiRequest(`${BASE}/admin/${id}/tracking-number`, { method: 'PATCH', body: { trackingNumber } });
+
 /** Takes the agent off the order. */
 export const unassignDeliveryAgent = (id) => apiRequest(`${BASE}/admin/${id}/unassign-delivery-agent`, { method: 'PATCH' });
 

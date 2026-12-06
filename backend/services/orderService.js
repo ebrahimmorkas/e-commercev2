@@ -20,7 +20,6 @@ const adminPlaceOrderService = require('./adminPlaceOrderService');
 const addressService = require('./addressService');
 const currencyService = require('./currencyService');
 const orderStepService = require('./orderStepService');
-const { generateUniqueTrackingNumber } = require('./trackingNumberService');
 const common = require('../utils/common');
 const logger = require('../utils/logger');
 const { RESERVED_STEP_CODES, CLOSED_STEP_CODES, SIDE_STEP_NAMES } = require('../constants/orderStepConstants');
@@ -283,9 +282,6 @@ const createOrderFromCart = async (vendorId, userId, userCountryId, companyMaste
             return common.returnResult(false, 409, 'An order has already been placed for this cart.');
         }
 
-        // Before any stock is reserved, so a failure here can't leave stock deducted.
-        const trackingNumber = await generateUniqueTrackingNumber(vendorId);
-
         // Reserves stock for every checked-out line item before the Order
         // document (or the cart's deactivation) is ever written, so a lost
         // stock race fails the order cleanly instead of overselling.
@@ -307,7 +303,6 @@ const createOrderFromCart = async (vendorId, userId, userCountryId, companyMaste
         const order = new Order({
             _id: orderId,
             orderNumber: orderNumberResult.meta.orderNumber,
-            trackingNumber,
             cartId: cart._id,
             vendorId,
             userId,
@@ -1851,8 +1846,8 @@ const fetchOrderStepOptions = async (vendorId, orderId, companySettingsData, com
 // Sets, changes (courierId) or removes (courierId null) the order's courier.
 // The vendor can do this at any time; an order has either a courier or a
 // delivery agent, never both. The order keeps a copy of the courier's name.
-// Orders created before tracking numbers existed get one here. Emails the
-// customer (Courier Assigned / Changed / Removed).
+// Tracking numbers are never generated - the vendor types them in (see
+// setOrderTrackingNumber). Emails the customer (Courier Assigned / Changed / Removed).
 const setOrderCourier = async (vendorId, adminUserId, orderId, courierId, companyMasterData, companySettingsData, websiteMasterData) => {
     try {
         const featureCheck = await common.checkFeatureOnOrOff(vendorId, websiteMasterData, companyMasterData, COURIER_FEATURE_FLAG, COURIER_FEATURE_FLAG);
@@ -1885,9 +1880,6 @@ const setOrderCourier = async (vendorId, adminUserId, orderId, courierId, compan
             }
 
             update = { courierId: courier._id, courierName: courier.courierName, updatedBy: adminUserId };
-            if (!order.trackingNumber) {
-                update.trackingNumber = await generateUniqueTrackingNumber(vendorId);
-            }
             if (previousCourierId) {
                 emailModule = EMAIL_MODULES.COURIER_CHANGED;
                 emailFlag = 'isEmailSendingFeatureOnAfterCourierChanged';
@@ -1946,7 +1938,36 @@ const setOrderCourier = async (vendorId, adminUserId, orderId, courierId, compan
     }
 };
 
+// Sets, changes or clears (empty string) the order's tracking number, typed
+// in by the vendor. Never auto-generated. Independent of the courier feature.
+const setOrderTrackingNumber = async (vendorId, adminUserId, orderId, trackingNumber) => {
+    try {
+        const value = (trackingNumber || '').trim();
+        const order = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } });
+        if (!order) {
+            return common.returnResult(false, 404, 'Order not found.');
+        }
+        if ((order.trackingNumber || '') === value) {
+            return common.returnResult(false, 400, value ? 'This is already the tracking number.' : 'This order has no tracking number.');
+        }
+
+        const updated = await Order.findOneAndUpdate(
+            { _id: order._id, vendorId },
+            { $set: { trackingNumber: value || null, updatedBy: adminUserId } },
+            { new: true }
+        );
+        notifyOrderChanged(updated, ORDER_NOTIFICATION_TYPES.SHIPPING_UPDATED);
+
+        const message = value ? 'Tracking number saved' : 'Tracking number removed';
+        logger.logInfo(1, 0, message, { vendorId, orderId });
+        return common.returnResult(true, 200, message, { order: updated });
+    } catch (err) {
+        throw err;
+    }
+};
+
 module.exports = {
+    setOrderTrackingNumber,
     resolveOrderNumber,
     buildAddressSnapshot,
     createOrderFromCart,

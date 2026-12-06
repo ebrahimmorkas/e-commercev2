@@ -779,6 +779,26 @@ const setOrderCourier = async (req, res) => {
     }
 };
 
+// Sets or clears (empty string) the order's manually entered tracking number.
+const setOrderTrackingNumber = async (req, res) => {
+    const vendorId = req.vendorId;
+    let id;
+    try {
+        id = common.decodeId(req.params.id);
+        const result = await orderService.setOrderTrackingNumber(vendorId, req.user._id, id, req.body.trackingNumber);
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, {
+            ...result.meta,
+            order: formatOrderForResponse(result.meta.order),
+        });
+    } catch (error) {
+        logger.logException('orderController: setOrderTrackingNumber - Exception while setting tracking number', { vendorId, id, error });
+        return sendServerError(res);
+    }
+};
+
 const deliveryAgentAdvanceStep = async (req, res) => {
     const vendorId = req.vendorId;
     let id;
@@ -825,6 +845,7 @@ module.exports = {
     unassignDeliveryAgent,
     changeDeliveryDate,
     setOrderCourier,
+    setOrderTrackingNumber,
     deliveryAgentAdvanceStep,
     downloadMyInvoice,
     downloadInvoiceAdmin

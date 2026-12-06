@@ -83,7 +83,7 @@ const CustomerBlock = ({ order }) => {
  * GET/PATCH /api/orders/admin/... (orderAdminApi.js).
  */
 const OrderDetailModal = ({ orderId, onClose, onChanged }) => {
-  const { order, stepOptions, loading, error, mutating, advanceStep, assignAgent, unassignAgent, changeDate, saveCourier, addShippingPrice, editShippingPrice, canEditShippingPrice, canEditShippingAddress, loadUserAddresses, editShippingAddress, canEditOrder, addProducts, updateItems } = useOrderAdmin(orderId);
+  const { order, stepOptions, loading, error, mutating, advanceStep, assignAgent, unassignAgent, changeDate, saveCourier, saveTrackingNumber, addShippingPrice, editShippingPrice, canEditShippingPrice, canEditShippingAddress, loadUserAddresses, editShippingAddress, canEditOrder, addProducts, updateItems } = useOrderAdmin(orderId);
   const { download: downloadInvoice, downloading: downloadingInvoice } = useInvoiceDownload(downloadInvoiceAdmin);
   const { download: downloadCreditNote, downloading: downloadingCreditNote } = useInvoiceDownload(downloadCreditNoteAdmin);
   const [activeForm, setActiveForm] = useState(null); // null | 'advance' | 'assign' | 'deliveryDate' | 'shipping' | 'editShipping' | 'editAddress' | 'editOrder'
@@ -144,6 +144,12 @@ const OrderDetailModal = ({ orderId, onClose, onChanged }) => {
 
   const handleUnassign = async () => {
     const success = await unassignAgent();
+    if (success) onChanged?.();
+    return success;
+  };
+
+  const handleSaveTracking = async (trackingNumber) => {
+    const success = await saveTrackingNumber(trackingNumber);
     if (success) onChanged?.();
     return success;
   };
@@ -214,7 +220,7 @@ const OrderDetailModal = ({ orderId, onClose, onChanged }) => {
           <DeliveryAgentSection order={order} />
 
           {/* Keyed by the saved courier so the checkbox/dropdown reset to it after every save. */}
-          <CourierSection key={order.courierId || 'none'} order={order} onSave={handleSaveCourier} saving={mutating} />
+          <CourierSection key={order.courierId || 'none'} order={order} onSave={handleSaveCourier} onSaveTracking={handleSaveTracking} saving={mutating} />
 
           {order.items?.length > 0 && (
             <div className="pt-4 border-t border-gray-200">

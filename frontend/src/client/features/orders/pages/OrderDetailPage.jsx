@@ -186,6 +186,22 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome }) => {
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-4">Status</h2>
           <OrderStatusTimeline statusHistory={order.statusHistory} />
 
+          {!order.isClosed && (
+            <div className="mt-6 pt-6 border-t border-slate-200">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Tracking number</h3>
+              {order.trackingNumber ? (
+                <p className="mt-1 text-sm font-semibold text-slate-900 select-all">
+                  {order.trackingNumber}
+                  {order.courierName ? <span className="font-normal text-slate-500"> · {order.courierName}</span> : null}
+                </p>
+              ) : (
+                <p className="mt-1 text-sm text-slate-600">
+                  Your tracking number will be shared here soon. Thank you for your patience - we're getting your order ready.
+                </p>
+              )}
+            </div>
+          )}
+
           {order.items?.length > 0 && (
             <div className="mt-6 pt-6 border-t border-slate-200">
               <OrderItems

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Checkbox from '../../../../components/common/Checkbox';
 import Dropdown from '../../../../components/common/DropDown';
 import Button from '../../../../components/common/Buttons';
+import InputField from '../../../../components/common/InputField';
 import Spinner from '../../../../components/common/Spinner';
 import { getActiveCouriers } from '../../../masters/courier/api/courierApi';
 import theme from '../theme/theme';
@@ -20,9 +21,11 @@ import theme from '../theme/theme';
  * @param {Object} order - needs courierId, courierName, trackingNumber,
  *   assignedDeliveryAgentId and isCourierFeatureOn (admin order detail)
  * @param {Function} onSave - (courierId | null) => Promise<boolean>
+ * @param {Function} onSaveTracking - (trackingNumber, '' removes) => Promise<boolean>
  * @param {boolean} saving
  */
-const CourierSection = ({ order, onSave, saving }) => {
+const CourierSection = ({ order, onSave, onSaveTracking, saving }) => {
+  const [tracking, setTracking] = useState(order.trackingNumber || '');
   const isFeatureOn = !!order.isCourierFeatureOn;
   const hasAgent = !!order.assignedDeliveryAgentId;
   const currentCourierId = order.courierId || '';
@@ -60,7 +63,8 @@ const CourierSection = ({ order, onSave, saving }) => {
     return options;
   }, [couriers, currentCourierId, order.courierName]);
 
-  if (!isFeatureOn && !order.courierName && !order.trackingNumber) return null;
+  const savedTracking = order.trackingNumber || '';
+  const canSaveTracking = !!onSaveTracking && tracking.trim() !== savedTracking;
 
   const isAssigning = isChecked && !!courierId && courierId !== currentCourierId;
   const isRemoving = !isChecked && !!currentCourierId;
@@ -75,10 +79,29 @@ const CourierSection = ({ order, onSave, saving }) => {
     <div className="pt-4 border-t border-gray-200">
       <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500 mb-2">Courier</h3>
 
-      {order.trackingNumber && (
-        <p className="text-sm text-gray-700 mb-2">
-          Tracking number: <span className="font-medium text-gray-900">{order.trackingNumber}</span>
-        </p>
+      {onSaveTracking && (
+        <div className="mb-4 space-y-2">
+          <InputField
+            label="Tracking number"
+            placeholder="Enter the courier's tracking number"
+            value={tracking}
+            onChange={(e) => setTracking(e.target.value)}
+            disabled={saving}
+          />
+          <p className="text-xs text-gray-500">
+            Not generated automatically. Until you add one, the customer sees "Tracking number will be shared soon". Clear the field and save to remove it.
+          </p>
+          <div className="flex justify-end">
+            <Button
+              variant={theme.button.primary}
+              onClick={() => onSaveTracking(tracking.trim())}
+              loading={saving}
+              disabled={!canSaveTracking}
+            >
+              Save tracking number
+            </Button>
+          </div>
+        </div>
       )}
 
       {!isFeatureOn ? (
