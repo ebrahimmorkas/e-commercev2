@@ -357,7 +357,14 @@ const ClientApp = () => {
           onSearchPanelChange={setSearchPanelOpen}
           onCartClick={openCart}
         />
-        <Navbar suspended={searchPanelOpen} onOpenBlog={openBlog} />
+        <Navbar
+          suspended={searchPanelOpen}
+          onOpenBlog={openBlog}
+          isAuthenticated={isAuthenticated}
+          user={user}
+          onLoginClick={handleLoginClick}
+          onLogout={handleLogout}
+        />
       </div>
       <AnnouncementBar />
       <main className="flex-1">

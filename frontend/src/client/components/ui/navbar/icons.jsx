@@ -30,3 +30,33 @@ export const CloseIcon = (props) => (
     <path d="M6 18L18 6M6 6l12 12" />
   </svg>
 );
+
+export const HomeIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M4 11l8-7 8 7M6 10v9h4v-5h4v5h4v-9" />
+  </svg>
+);
+
+export const ShopIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+  </svg>
+);
+
+export const TagIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M3 12V4h8l9 9-8 8-9-9zM7.5 8.5h.01" />
+  </svg>
+);
+
+export const BookIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3V4zM5 17a3 3 0 013-3h10" />
+  </svg>
+);
+
+export const PenIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M4 20l1-4L16 5l3 3L8 19l-4 1zM14 7l3 3" />
+  </svg>
+);

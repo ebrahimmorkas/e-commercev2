@@ -29,13 +29,15 @@ export const ProductGridSkeleton = ({ count = 6, label = 'Loading products' }) =
 export const ProductListItemSkeleton = () => (
   <div className={`${theme.listCard.layout} ${theme.card.background} ${theme.card.border}`}>
     <div className={`${theme.listCard.imageWrapperLayout} bg-slate-100 animate-pulse`} />
-    <div className={theme.listCard.bodyLayout}>
-      <Bar className="h-2.5 w-24" />
-      <Bar className="mt-2 h-3.5 w-3/5" />
-      <Bar className="mt-2 h-4 w-28" />
-    </div>
-    <div className={theme.listCard.actionsWrapperLayout}>
-      <Bar className="h-9 w-full rounded-lg" />
+    <div className={theme.listCard.contentLayout}>
+      <div className={theme.listCard.bodyLayout}>
+        <Bar className="h-2.5 w-24" />
+        <Bar className="mt-2 h-3.5 w-3/5" />
+        <Bar className="mt-2 h-4 w-28" />
+      </div>
+      <div className={theme.listCard.actionsWrapperLayout}>
+        <Bar className="h-9 w-full rounded-lg" />
+      </div>
     </div>
   </div>
 );

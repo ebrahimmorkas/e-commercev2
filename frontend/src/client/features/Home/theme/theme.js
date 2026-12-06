@@ -68,6 +68,13 @@ const theme = {
       'h-12 flex flex-col justify-center min-w-0 sm:h-auto sm:block [&_h1]:truncate [&_h2]:truncate [&_h1]:text-xl [&_h2]:text-xl sm:[&_h1]:text-2xl sm:[&_h2]:text-2xl [&_p]:mt-0.5 sm:[&_p]:mt-2 [&_p]:text-xs sm:[&_p]:text-sm',
     toolbarSort:
       'sticky top-[calc(var(--site-header-h,0px)+0.5rem)] z-20 -mt-12 mb-4 h-12 flex items-center justify-end pointer-events-none [&>*]:pointer-events-auto sm:static sm:mt-0 sm:mb-0 sm:h-auto sm:block max-sm:[&>*]:bg-white max-sm:[&>*]:rounded-full max-sm:[&>*]:pl-3 max-sm:[&>*]:shadow-md max-sm:[&>*]:ring-1 max-sm:[&>*]:ring-slate-200',
+    // Category / brand pages (list view): on phones the name gets the full width (up to 2 lines,
+    // so a long name never runs under anything) and the sort chips (SortSelect `chips`) sit
+    // full-width on their own line below it, pinned under the site header. From sm: same as above.
+    toolbarHeadingStacked:
+      'min-w-0 pt-2 pb-3 sm:p-0 sm:block [&_h1]:line-clamp-2 sm:[&_h1]:truncate [&_h1]:text-xl sm:[&_h1]:text-2xl [&_p]:mt-0.5 sm:[&_p]:mt-2 [&_p]:text-xs sm:[&_p]:text-sm',
+    toolbarSortChips:
+      'sticky top-[var(--site-header-h,0px)] z-20 -mx-4 mb-4 bg-white px-4 py-2 border-b border-slate-100 sm:static sm:m-0 sm:p-0 sm:border-0 sm:bg-transparent sm:block',
     grid: 'grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6',
   },
   card: {
@@ -123,12 +130,17 @@ const theme = {
   // (background/border/shadow, text, button, stepper, etc.) so a list row
   // stays visually consistent with the grid card, just arranged horizontally.
   listCard: {
-    layout: 'group flex items-center gap-4 rounded-xl border p-3 sm:p-4 transition-shadow duration-200',
+    // Phones: small image, details and button beside/under it. From sm: a tall image
+    // panel flush to the left edge, details and a fixed-width button stacked on the right.
+    layout: 'group flex items-start gap-3 sm:gap-6 overflow-hidden rounded-xl border p-3 sm:p-0 sm:pr-6 transition-shadow duration-200 hover:shadow-md',
     clickable: 'cursor-pointer',
-    imageWrapperLayout: 'relative w-20 h-20 sm:w-28 sm:h-28 shrink-0 overflow-hidden rounded-lg flex items-center justify-center',
+    imageWrapperLayout:
+      'relative w-28 h-28 shrink-0 overflow-hidden rounded-lg flex items-center justify-center bg-slate-50 sm:w-64 sm:h-auto sm:min-h-64 sm:self-stretch sm:rounded-none sm:p-4',
     imageLayout: 'w-full h-full object-contain',
-    bodyLayout: 'flex-1 min-w-0',
-    actionsWrapperLayout: 'w-32 sm:w-40 shrink-0',
+    contentLayout: 'flex-1 min-w-0 flex flex-col gap-2 sm:gap-3 sm:py-5',
+    bodyLayout: 'min-w-0',
+    // From sm only: a bigger button (taller, larger text, wider). Phones keep the normal size.
+    actionsWrapperLayout: 'w-full sm:w-80 sm:[&>button]:text-base sm:[&>div]:text-base sm:[&_button]:py-3',
   },
 };
 

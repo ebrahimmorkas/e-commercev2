@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import theme from '../../Home/theme/theme';
 import ProductGrid from './ProductGrid';
-import { ProductGridSkeleton } from './ProductSkeletons';
+import ProductListItem from './ProductListItem';
+import { ProductGridSkeleton, ProductListSkeleton } from './ProductSkeletons';
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll';
 
 const formatCount = (value) => value.toLocaleString('en-IN');
@@ -12,7 +13,8 @@ const formatCount = (value) => value.toLocaleString('en-IN');
  * a floating "Footer" button keeps the page footer reachable however long the
  * list gets (see useInfiniteScroll), with a centred "back to top" arrow that appears only while scrolling up.
  *
- * Takes the result of usePagedProducts, plus the usual cart props.
+ * Takes the result of usePagedProducts, plus the usual cart props. `view` is
+ * 'grid' (cards, the default) or 'list' (one row per product, as on category pages).
  */
 const InfiniteProductGrid = ({
   products,
@@ -27,6 +29,7 @@ const InfiniteProductGrid = ({
   onIncrementItem,
   onDecrementItem,
   onSetItemQuantity,
+  view = 'grid',
 }) => {
   // A failed page stops auto-loading (else it would retry in a tight loop) until the user taps Try again.
   const { sentinelRef, footerInView, jumpToFooter } = useInfiniteScroll({
@@ -65,19 +68,43 @@ const InfiniteProductGrid = ({
 
   return (
     <>
-      <ProductGrid
-        products={products}
-        cartItems={cartItems}
-        onAddToCart={onAddToCart}
-        onProductClick={onProductClick}
-        onIncrementItem={onIncrementItem}
-        onDecrementItem={onDecrementItem}
-        onSetItemQuantity={onSetItemQuantity}
-      />
+      {view === 'list' ? (
+        <div className="flex flex-col gap-3 sm:gap-4">
+          {products.map((product) => {
+            const itemId = product.sizeId || product.id;
+            return (
+              <ProductListItem
+                key={product.id}
+                product={product}
+                quantity={cartItems[itemId] || 0}
+                onAddToCart={onAddToCart}
+                onOpen={onProductClick}
+                onIncrement={() => onIncrementItem?.(itemId)}
+                onDecrement={() => onDecrementItem?.(itemId)}
+                onSetQuantity={(quantity) => onSetItemQuantity?.(itemId, quantity)}
+              />
+            );
+          })}
+        </div>
+      ) : (
+        <ProductGrid
+          products={products}
+          cartItems={cartItems}
+          onAddToCart={onAddToCart}
+          onProductClick={onProductClick}
+          onIncrementItem={onIncrementItem}
+          onDecrementItem={onDecrementItem}
+          onSetItemQuantity={onSetItemQuantity}
+        />
+      )}
 
       {loadingMore && (
         <div className="mt-4 sm:mt-6">
-          <ProductGridSkeleton count={6} label="Loading more products" />
+          {view === 'list' ? (
+            <ProductListSkeleton count={3} label="Loading more products" />
+          ) : (
+            <ProductGridSkeleton count={6} label="Loading more products" />
+          )}
         </div>
       )}
 

@@ -3,7 +3,7 @@ import theme from '../../Home/theme/theme';
 import { useStorefrontProductsByBrand } from '../hooks/useStorefrontProductsByBrand';
 import { DEFAULT_SORT } from '../constants/sortOptions';
 import InfiniteProductGrid from '../components/InfiniteProductGrid';
-import { ProductGridSkeleton } from '../components/ProductSkeletons';
+import { ProductListSkeleton } from '../components/ProductSkeletons';
 import SortSelect from '../components/SortSelect';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import StatusErrorPage from '../../../components/errors/StatusErrorPage';
@@ -33,8 +33,8 @@ const BrandProductsPage = ({
   return (
     <div className={theme.page.background}>
       <section className={theme.section.wrapper}>
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+        <div className={theme.section.toolbar}>
+          <div className={theme.section.toolbarHeadingStacked}>
             <h1 className={`${theme.section.headingLayout} ${theme.section.heading}`}>
               {brandName || (loading ? 'Loading...' : 'Brand')}
             </h1>
@@ -42,10 +42,12 @@ const BrandProductsPage = ({
               {loading ? 'Loading products...' : `${total.toLocaleString('en-IN')} product${total === 1 ? '' : 's'}`}
             </p>
           </div>
-          <SortSelect value={sort} onChange={setSort} disabled={loading} />
+          <div className={theme.section.toolbarSortChips}>
+            <SortSelect chips value={sort} onChange={setSort} disabled={loading} />
+          </div>
         </div>
 
-        {loading && <ProductGridSkeleton count={9} />}
+        {loading && <ProductListSkeleton count={6} />}
 
         {!loading && products.length === 0 && (
           <EmptyState title="No products for this brand" description="Check back soon - new stock is added regularly." />
@@ -53,6 +55,7 @@ const BrandProductsPage = ({
 
         {!loading && products.length > 0 && (
           <InfiniteProductGrid
+            view="list"
             products={products}
             total={total}
             hasMore={hasMore}

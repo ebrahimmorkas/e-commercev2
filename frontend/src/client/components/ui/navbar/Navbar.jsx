@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import theme from './theme/theme';
-import { ChevronDownIcon, MenuIcon, CloseIcon } from './icons';
+import { UserIcon, LogoutIcon } from '../header/icons';
+import { ChevronDownIcon, MenuIcon, CloseIcon, HomeIcon, ShopIcon, TagIcon, BookIcon, PenIcon } from './icons';
 import { useStorefrontCategories } from '../../../features/categories/hooks/useStorefrontCategories';
 import { useStorefrontBrands } from '../../../features/brands/hooks/useStorefrontBrands';
 import { useStorefrontCompanySettings } from '../../../features/companySettings/hooks/useStorefrontCompanySettings';
@@ -262,6 +263,117 @@ const CategoryMegaPanel = ({ categoryTree = [], loading }) => {
   );
 };
 
+// Mobile drawer Shop menu, drill-down style: the drawer shows one level at a
+// time. Top-level categories first; tapping one that has sub-categories slides
+// to its own list (with a back row), and so on down the tree. A category with
+// nothing under it is a plain link. `path` is the ids walked so far.
+const MobileCategoryDrill = ({ categoryTree = [], loading, path, onPathChange, onBackToMenu }) => {
+  // Walk the path; stop early if an id no longer exists (tree reloaded).
+  const trail = [];
+  let level = categoryTree;
+  for (const id of path) {
+    const node = level.find((c) => c._id === id);
+    if (!node) break;
+    trail.push(node);
+    level = node.children;
+  }
+  const current = trail[trail.length - 1] || null;
+  const goBack = () => (current ? onPathChange(trail.slice(0, -1).map((c) => c._id)) : onBackToMenu());
+
+  const rowClass = 'w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-amber-50 cursor-pointer';
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0">
+      <button
+        type="button"
+        onClick={goBack}
+        className="shrink-0 flex items-center gap-2 px-4 py-3 border-b border-slate-200 bg-slate-50 text-sm font-medium text-slate-800 cursor-pointer"
+      >
+        <ChevronDownIcon className="w-4 h-4 rotate-90 text-slate-500" />
+        {current ? displayName(current.categoryName) : 'Shop'}
+      </button>
+
+      {current && (
+        <nav aria-label="Category path" className="shrink-0 flex flex-wrap items-center gap-x-1 gap-y-0.5 px-4 py-2 border-b border-slate-100 text-xs text-slate-500">
+          <button type="button" onClick={() => onPathChange([])} className="hover:text-amber-600 cursor-pointer">
+            Shop
+          </button>
+          {trail.map((node, i) => {
+            const isLast = i === trail.length - 1;
+            return (
+              <span key={node._id} className="flex items-center gap-1">
+                <span aria-hidden="true">›</span>
+                {isLast ? (
+                  <span className="font-semibold text-slate-800">{displayName(node.categoryName)}</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onPathChange(trail.slice(0, i + 1).map((c) => c._id))}
+                    className="hover:text-amber-600 cursor-pointer"
+                  >
+                    {displayName(node.categoryName)}
+                  </button>
+                )}
+              </span>
+            );
+          })}
+        </nav>
+      )}
+
+      <div className="flex-1 overflow-y-auto pb-4">
+        {loading ? (
+          <div className="p-4"><CategoryPanelSkeleton /></div>
+        ) : categoryTree.length === 0 ? (
+          <p className={`p-4 text-sm ${theme.panel.item}`}>No categories available yet.</p>
+        ) : (
+          <>
+            <ul>
+              {level.map((node) => {
+                const content = (
+                  <>
+                    <CategoryThumb category={node} className="h-9 w-9 shrink-0 rounded-lg text-sm" />
+                    <span className="flex-1 min-w-0 truncate">{displayName(node.categoryName)}</span>
+                  </>
+                );
+                return (
+                  <li key={node._id} className="border-b border-slate-100">
+                    {node.children.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => onPathChange([...trail.map((c) => c._id), node._id])}
+                        className={rowClass}
+                      >
+                        {content}
+                        <ChevronDownIcon className="w-4 h-4 shrink-0 -rotate-90 text-slate-400" />
+                      </button>
+                    ) : (
+                      <a href={`/category/${node._id}`} target="_blank" rel="noopener noreferrer" className={rowClass}>
+                        {content}
+                      </a>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {current && (
+              <div className="mt-5 flex justify-center px-4">
+                <a
+                  href={`/category/${current._id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 px-5 py-2 text-sm font-semibold text-amber-700 transition-colors duration-150 hover:bg-amber-50"
+                >
+                  View all {displayName(current.categoryName)} →
+                </a>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const BrandsPanelSkeleton = () => (
   <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 animate-pulse" aria-hidden="true">
     {Array.from({ length: 5 }).map((_, i) => (
@@ -272,11 +384,38 @@ const BrandsPanelSkeleton = () => (
 
 // Columns are built from the live Brand Master list (see features/brands)
 // rather than a hardcoded partner roster.
-const BrandsPanel = ({ brands = [], loading }) => {
+const BrandsPanel = ({ brands = [], loading, compact = false }) => {
   if (loading) return <BrandsPanelSkeleton />;
 
   if (brands.length === 0) {
     return <p className={`text-sm ${theme.panel.item}`}>No brands available yet.</p>;
+  }
+
+  // Mobile drawer: compact rows (letter tile + name) instead of big cards.
+  if (compact) {
+    return (
+      <ul className="space-y-1">
+        {brands.map((brand) => (
+          <li key={brand._id}>
+            <a
+              href={`/brand/${brand._id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors duration-150 hover:bg-amber-50"
+            >
+              <span
+                className="h-9 w-9 shrink-0 flex items-center justify-center rounded-lg bg-amber-50 text-sm font-semibold text-amber-700"
+                aria-hidden="true"
+              >
+                {brand.brandName.trim().charAt(0).toUpperCase()}
+              </span>
+              <span className="flex-1 min-w-0 truncate text-sm font-medium text-slate-700">{brand.brandName}</span>
+              <ChevronDownIcon className="w-3.5 h-3.5 shrink-0 -rotate-90 text-slate-300" />
+            </a>
+          </li>
+        ))}
+      </ul>
+    );
   }
 
   return (
@@ -298,9 +437,42 @@ const BrandsPanel = ({ brands = [], loading }) => {
 
 // One card per catalogue (named by the vendor in Company Settings); picking
 // one downloads its PDF. Real links too, so they work in a new tab.
-const CataloguePanel = ({ catalogues = [], onDownload, downloadingId }) => {
+const CataloguePanel = ({ catalogues = [], onDownload, downloadingId, compact = false }) => {
   if (catalogues.length === 0) {
     return <p className={`text-sm ${theme.panel.item}`}>No catalogues available yet.</p>;
+  }
+
+  if (compact) {
+    return (
+      <ul className="space-y-1">
+        {catalogues.map((catalogue) => {
+          const isDownloading = downloadingId === catalogue._id;
+          return (
+            <li key={catalogue._id}>
+              <a
+                href={catalogueDownloadUrl(catalogue._id)}
+                onClick={(event) => onDownload(event, catalogue)}
+                aria-busy={isDownloading}
+                className={`flex items-center gap-3 rounded-lg px-2 py-2 transition-colors duration-150 hover:bg-amber-50 ${
+                  isDownloading ? 'opacity-60 pointer-events-none' : ''
+                }`}
+              >
+                <span
+                  className="h-9 w-9 shrink-0 flex items-center justify-center rounded-lg bg-amber-50 text-[11px] font-bold text-amber-700"
+                  aria-hidden="true"
+                >
+                  PDF
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm font-medium text-slate-700 break-words">{catalogue.name}</span>
+                  <span className="block text-xs text-slate-400">{isDownloading ? 'Downloading…' : 'Tap to download'}</span>
+                </span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    );
   }
 
   return (
@@ -337,6 +509,21 @@ const PANELS = {
 // mobile drawer) for a left-rail + detail layout.
 const DESKTOP_PANELS = { ...PANELS, category: CategoryMegaPanel };
 
+// Main mobile drawer rows: an icon tile, the label, then an arrow where it opens something.
+const DRAWER_ROW =
+  'flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] font-medium text-slate-800 transition-colors duration-150 hover:bg-amber-50 active:bg-amber-100';
+const DRAWER_ICONS = { category: ShopIcon, brands: TagIcon, catalogue: BookIcon };
+const DrawerIcon = ({ icon: Icon, active = false }) => (
+  <span
+    className={`h-9 w-9 shrink-0 flex items-center justify-center rounded-lg transition-colors duration-150 ${
+      active ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
+    }`}
+    aria-hidden="true"
+  >
+    <Icon className="w-[18px] h-[18px]" />
+  </span>
+);
+
 const CATALOGUE_NAV_ITEM = { key: 'catalogue', label: 'Catalogue' };
 
 const CLOSE_DELAY_MS = 150;
@@ -348,7 +535,20 @@ const CLOSE_DELAY_MS = 150;
  * Mobile: a hamburger trigger opens an off-canvas drawer with the same
  * items as a tap-to-expand accordion.
  */
-const Navbar = ({ suspended = false, onOpenBlog }) => {
+const getInitials = (label) => {
+  if (!label) return 'U';
+  const parts = label.trim().split(/\s+/);
+  return (parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : parts[0].slice(0, 2)).toUpperCase();
+};
+
+const Navbar = ({
+  suspended = false,
+  onOpenBlog,
+  isAuthenticated = false,
+  user = null,
+  onLoginClick,
+  onLogout,
+}) => {
   const { categoryTree, loading: categoriesLoading } = useStorefrontCategories();
   const categoryPanelProps = { categoryTree, loading: categoriesLoading };
 
@@ -395,6 +595,8 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
 
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [mobileExpandedKey, setMobileExpandedKey] = useState(null);
+  // null = the main drawer list; an array = the Shop drill-down (ids walked so far).
+  const [mobileShopPath, setMobileShopPath] = useState(null);
 
   const cancelClose = () => {
     if (closeTimer.current) {
@@ -452,7 +654,15 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
   const closeMobile = () => {
     setIsMobileOpen(false);
     setMobileExpandedKey(null);
+    setMobileShopPath(null);
   };
+
+  // Closes the drawer, then runs an account action.
+  const runAndClose = (action) => () => {
+    closeMobile();
+    action?.();
+  };
+  const displayName = user?.name || user?.username || user?.email || 'Account';
 
   const Panel = openKey ? DESKTOP_PANELS[openKey] : null;
 
@@ -547,8 +757,20 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
             isMobileOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
-          <div className={`h-14 flex items-center justify-between px-4 border-b shrink-0 ${theme.drawer.border}`}>
-            <span className={`text-sm font-bold tracking-wide uppercase ${theme.drawer.title}`}>Menu</span>
+          <div className={`min-h-14 py-2 flex items-center justify-between gap-3 px-4 border-b shrink-0 ${theme.drawer.border}`}>
+            {isAuthenticated && !mobileShopPath ? (
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="h-10 w-10 shrink-0 flex items-center justify-center rounded-full bg-slate-900 text-sm font-semibold text-white">
+                  {getInitials(displayName)}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-slate-900">{displayName}</p>
+                  {user?.email && <p className="truncate text-xs text-slate-500">{user.email}</p>}
+                </div>
+              </div>
+            ) : (
+              <span className={`text-sm font-bold tracking-wide uppercase ${theme.drawer.title}`}>Menu</span>
+            )}
             <button
               type="button"
               onClick={closeMobile}
@@ -559,34 +781,65 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
             </button>
           </div>
 
-          <div className="p-3">
-            <a
-              href="/"
-              onClick={closeMobile}
-              className={`block px-3 py-3 rounded-lg text-sm font-medium transition-colors duration-150 ${theme.drawer.link}`}
-            >
-              Home
+          {mobileShopPath ? (
+            <MobileCategoryDrill
+              {...categoryPanelProps}
+              path={mobileShopPath}
+              onPathChange={setMobileShopPath}
+              onBackToMenu={() => setMobileShopPath(null)}
+            />
+          ) : (
+          <>
+          {/* Logged-in users see their info in the top bar; logged-out ones get a Login button. */}
+          {!isAuthenticated && (
+            <div className="px-4 pt-4 pb-3 border-b border-slate-100">
+              <button
+                type="button"
+                onClick={runAndClose(onLoginClick)}
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-amber-600 cursor-pointer"
+              >
+                <UserIcon className="w-4 h-4" />
+                Login / Sign up
+              </button>
+            </div>
+          )}
+
+          <div className="p-3 space-y-1">
+            <a href="/" onClick={closeMobile} className={DRAWER_ROW}>
+              <DrawerIcon icon={HomeIcon} />
+              <span className="flex-1">Home</span>
             </a>
 
             {navItems.filter((item) => PANELS[item.key]).map((item) => {
+              const Icon = DRAWER_ICONS[item.key] || ShopIcon;
+              if (item.key === 'category') {
+                return (
+                  <button key={item.key} type="button" onClick={() => setMobileShopPath([])} className={`${DRAWER_ROW} w-full text-left cursor-pointer`}>
+                    <DrawerIcon icon={Icon} />
+                    <span className="flex-1">{item.label}</span>
+                    <ChevronDownIcon className="w-4 h-4 shrink-0 -rotate-90 text-slate-400" />
+                  </button>
+                );
+              }
               const isExpanded = mobileExpandedKey === item.key;
               const Content = PANELS[item.key];
               return (
-                <div key={item.key} className={`border-t ${theme.drawer.divider}`}>
+                <div key={item.key}>
                   <button
                     type="button"
                     onClick={() => setMobileExpandedKey(isExpanded ? null : item.key)}
-                    className={`w-full flex items-center justify-between px-3 py-3 rounded-lg text-sm font-medium transition-colors duration-150 cursor-pointer ${theme.drawer.accordionHeader}`}
+                    className={`${DRAWER_ROW} w-full text-left cursor-pointer ${isExpanded ? 'bg-amber-50' : ''}`}
                     aria-expanded={isExpanded}
                   >
-                    {item.label}
+                    <DrawerIcon icon={Icon} active={isExpanded} />
+                    <span className="flex-1">{item.label}</span>
                     <ChevronDownIcon
-                      className={`w-4 h-4 shrink-0 transition-transform duration-150 ${theme.drawer.chevron} ${isExpanded ? 'rotate-180' : ''}`}
+                      className={`w-4 h-4 shrink-0 text-slate-400 transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`}
                     />
                   </button>
                   {isExpanded && (
-                    <div className="px-3 pb-4">
-                      <Content {...getPanelProps(item.key)} />
+                    <div className="px-2 pt-1 pb-3">
+                      <Content {...getPanelProps(item.key)} compact />
                     </div>
                   )}
                 </div>
@@ -597,12 +850,30 @@ const Navbar = ({ suspended = false, onOpenBlog }) => {
               <a
                 href="/blog"
                 onClick={(event) => { closeMobile(); handleBlogClick(event); }}
-                className={`flex items-center gap-2 px-3 py-3 mt-1 border-t rounded-lg text-sm font-medium transition-colors duration-150 ${theme.drawer.divider} ${theme.drawer.link}`}
+                className={DRAWER_ROW}
               >
-                {blogLabel}
+                <DrawerIcon icon={PenIcon} />
+                <span className="flex-1">{blogLabel}</span>
               </a>
             )}
           </div>
+
+          {isAuthenticated && (
+            <div className="mt-auto p-3 space-y-1 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={runAndClose(onLogout)}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[15px] font-medium text-red-600 transition-colors duration-150 hover:bg-red-50 cursor-pointer"
+              >
+                <span className="h-9 w-9 shrink-0 flex items-center justify-center rounded-lg bg-red-50" aria-hidden="true">
+                  <LogoutIcon className="w-[18px] h-[18px]" />
+                </span>
+                <span className="flex-1">Logout</span>
+              </button>
+            </div>
+          )}
+          </>
+          )}
         </aside>
       </div>
     </nav>

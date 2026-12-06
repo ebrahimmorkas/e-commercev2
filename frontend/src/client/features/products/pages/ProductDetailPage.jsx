@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import theme from '../../Home/theme/theme';
 import { useStorefrontProductDetail } from '../hooks/useStorefrontProductDetail';
 import { useRecommendedProducts } from '../hooks/useRecommendedProducts';
@@ -145,6 +145,30 @@ const ProductDetailPage = ({
   // The gallery item on show is tracked by its url (an image and a video never share one).
   const activeItemType = gallery.find((item) => item.url === activeImage)?.type || 'image';
 
+  // Previous / next gallery item (wraps around) - arrow buttons and ←/→ keys.
+  const showRelative = useCallback(
+    (step) => {
+      if (gallery.length < 2) return;
+      const current = gallery.findIndex((item) => item.url === activeImage);
+      const next = (current + step + gallery.length) % gallery.length;
+      setActiveImage(gallery[next].url);
+      setImageBroken(false);
+    },
+    [gallery, activeImage]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      showRelative(e.key === 'ArrowLeft' ? -1 : 1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showRelative]);
+
   const handleSelectVariant = (variant) => {
     setSelectedVariantId(variant.id);
     setSelectedSizeId(pickDefaultSize(variant)?.id || null);
@@ -193,8 +217,28 @@ const ProductDetailPage = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
         <div>
           <div
-            className={`aspect-square flex items-center justify-center overflow-hidden rounded-xl ${theme.card.imageBackground}`}
+            className={`relative aspect-square flex items-center justify-center overflow-hidden rounded-xl ${theme.card.imageBackground}`}
           >
+            {gallery.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Previous image"
+                  onClick={() => showRelative(-1)}
+                  className="absolute left-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 flex items-center justify-center rounded-full bg-white/80 hover:bg-white text-slate-800 shadow cursor-pointer"
+                >
+                  <svg viewBox="0 0 20 20" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12.5 4.5 7 10l5.5 5.5" /></svg>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next image"
+                  onClick={() => showRelative(1)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 flex items-center justify-center rounded-full bg-white/80 hover:bg-white text-slate-800 shadow cursor-pointer"
+                >
+                  <svg viewBox="0 0 20 20" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 4.5 13 10l-5.5 5.5" /></svg>
+                </button>
+              </>
+            )}
             {activeImage && !imageBroken && activeItemType === 'video' ? (
               // Browsers only autoplay muted videos, so an autoplaying one starts muted.
               <video
