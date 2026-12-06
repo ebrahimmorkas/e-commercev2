@@ -160,6 +160,17 @@ const ClientApp = () => {
   const [deliveryAddressId, setDeliveryAddressId] = useState(null);
   const [searchPanelOpen, setSearchPanelOpen] = useState(false);
 
+  // Publishes the sticky header's height so page toolbars (e.g. "Sort by") can pin right below it.
+  const siteHeaderRef = useRef(null);
+  useLayoutEffect(() => {
+    const header = siteHeaderRef.current;
+    const publish = () => document.documentElement.style.setProperty('--site-header-h', `${header.offsetHeight}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
   // The last list page (home/products/category/brand) is kept mounted but hidden
   // while a product is open, so "Back to shop" returns to the same loaded items
   // and scroll offset instead of a fresh page at the top.
@@ -331,7 +342,7 @@ const ClientApp = () => {
   return (
     <div className="min-h-screen flex flex-col">
       {/* One sticky unit: header and nav bar stay pinned together while scrolling. */}
-      <div className="sticky top-0 z-40">
+      <div ref={siteHeaderRef} className="sticky top-0 z-40">
         <Header
           isAuthenticated={isAuthenticated}
           authLoading={authLoading}

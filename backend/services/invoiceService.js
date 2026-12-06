@@ -67,9 +67,9 @@ const buildSeller = async (companySettingsData) => {
 
 // The store country's bank fields that are filled in, as printed on the
 // invoice - null when there is nothing to print.
-const buildBank = async (companySettingsData) => {
+const buildBank = async (companySettingsData, { useIban = false } = {}) => {
     try {
-        const rows = await bankFieldTemplateService.resolveBankDetailsForDisplay(companySettingsData);
+        const rows = await bankFieldTemplateService.resolveBankDetailsForDisplay(companySettingsData, { useIban });
         if (!rows) return null;
         return { fields: rows.map((row) => ({ label: row.label, value: row.value })) };
     } catch (err) {
@@ -264,7 +264,9 @@ const issueInvoiceForOrder = async (order, { companySettingsData, companyMasterD
                 taxLabel,
                 taxIdLabel: taxIdProfile.label,
                 seller,
-                bank: await buildBank(companySettingsData),
+                bank: await buildBank(companySettingsData, {
+                    useIban: bankFieldTemplateService.isIbanFeatureOn(websiteMasterData, companyMasterData)
+                }),
                 declaration: companySettingsData?.invoiceDeclaration || null,
                 buyer,
                 placeOfSupply,

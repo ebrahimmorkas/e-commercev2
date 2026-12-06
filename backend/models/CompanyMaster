@@ -947,6 +947,12 @@ const companyMasterSchema = mongoose.Schema({
         type: Boolean,
         default: false
     },
+    // Vendor switch for IBAN bank details, below WebsiteMaster.isIbanFeatureOn.
+    // On (with the website flag) = IBAN is used instead of the IFSC code.
+    isIbanFeatureOn: {
+        type: Boolean,
+        default: false
+    },
     // Vendor entitlement: whether this vendor may fill CompanySettings.gpayNumber.
     // Independent of showPaymentQRCodeAndBankDetails; sits below
     // WebsiteMaster.isShowingGpayNumberFeatureOn - see companySettingsService.js.

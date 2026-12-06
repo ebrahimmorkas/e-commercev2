@@ -263,6 +263,7 @@ const COMPANY_MASTER = {
     internationalCurrency: null,          // CurrencyMaster _id - see scripts/enableInternationalPricingForVendor.js
     showPaymentQRCodeAndBankDetails: true,
     showGpayNumber: true,
+    isIbanFeatureOn: false,               // true (with WebsiteMaster.isIbanFeatureOn) = IBAN instead of IFSC
     isShowingPartnerCertificateFeatureOn: true,
 
     // Commission is the platform's cut of the vendor's sales, not a vendor

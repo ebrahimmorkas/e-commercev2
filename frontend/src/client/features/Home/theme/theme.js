@@ -58,6 +58,16 @@ const theme = {
     subheading: 'text-slate-500',
     subheadingLayout: 'mt-2 text-sm',
     loadingWrapper: 'flex justify-center py-16',
+    // Heading + "Sort by" on ONE line. Desktop: the whole row pins under the site header.
+    // Mobile: the row dissolves (contents) into two siblings - the heading scrolls away,
+    // while a zero-offset sticky layer pulls "Sort by" up onto the heading's line and keeps
+    // only that pill pinned (right side) under the site header.
+    toolbar:
+      'contents sm:flex sm:sticky sm:top-[var(--site-header-h,0px)] sm:z-20 sm:bg-white sm:py-3 sm:mb-5 sm:items-end sm:justify-between sm:gap-x-4 sm:border-b sm:border-slate-100',
+    toolbarHeading:
+      'h-12 flex flex-col justify-center min-w-0 sm:h-auto sm:block [&_h1]:truncate [&_h2]:truncate [&_h1]:text-xl [&_h2]:text-xl sm:[&_h1]:text-2xl sm:[&_h2]:text-2xl [&_p]:mt-0.5 sm:[&_p]:mt-2 [&_p]:text-xs sm:[&_p]:text-sm',
+    toolbarSort:
+      'sticky top-[calc(var(--site-header-h,0px)+0.5rem)] z-20 -mt-12 mb-4 h-12 flex items-center justify-end pointer-events-none [&>*]:pointer-events-auto sm:static sm:mt-0 sm:mb-0 sm:h-auto sm:block max-sm:[&>*]:bg-white max-sm:[&>*]:rounded-full max-sm:[&>*]:pl-3 max-sm:[&>*]:shadow-md max-sm:[&>*]:ring-1 max-sm:[&>*]:ring-slate-200',
     grid: 'grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6',
   },
   card: {

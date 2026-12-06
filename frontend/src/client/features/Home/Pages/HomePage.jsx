@@ -108,8 +108,8 @@ const HomePage = ({ onAddToCart, onProductClick, cartItems = {}, onIncrementItem
       <CertificateSection />
 
       <section id="all-products" className={`${theme.section.wrapper} scroll-mt-20`}>
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+        <div className={theme.section.toolbar}>
+          <div className={theme.section.toolbarHeading}>
             <h2 className={`${theme.section.headingLayout} ${theme.section.heading}`}>All Products</h2>
             {!loading && !error && total > 0 && (
               <p className={`${theme.section.subheadingLayout} ${theme.section.subheading}`}>
@@ -117,7 +117,9 @@ const HomePage = ({ onAddToCart, onProductClick, cartItems = {}, onIncrementItem
               </p>
             )}
           </div>
-          <SortSelect value={sort} onChange={setSort} disabled={loading} />
+          <div className={theme.section.toolbarSort}>
+            <SortSelect value={sort} onChange={setSort} disabled={loading} />
+          </div>
         </div>
         {loading && <ProductGridSkeleton count={9} />}
 
