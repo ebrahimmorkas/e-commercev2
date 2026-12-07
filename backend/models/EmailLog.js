@@ -65,6 +65,15 @@ const emailLogSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
+    // True when the PLATFORM's own sending account sent this email (see
+    // services/platformEmailService.js) rather than the vendor's own email
+    // account. Such emails are kept here as history only: they never count
+    // in the vendor's email quota (checkEmailQuota) and are not replayed by
+    // retryFailedEmails, which sends through the vendor's account.
+    isPlatformEmail: {
+        type: Boolean,
+        default: false
+    },
 
     // Written as 'FAILED' before the provider send is attempted, then flipped
     // to 'SENT' only after the provider confirms delivery - so a thrown

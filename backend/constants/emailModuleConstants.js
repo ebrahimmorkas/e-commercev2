@@ -29,6 +29,12 @@ const EMAIL_MODULES = {
 
 const VALID_EMAIL_MODULES = Object.values(EMAIL_MODULES);
 
+// EmailLog.module of the built-in "new order received" email to the vendor's
+// admin (services/adminNewOrderEmailService.js). Deliberately NOT in
+// EMAIL_MODULES: it has no assignable template and is sent through the
+// platform's email account, not the vendor's.
+const ADMIN_NEW_ORDER_EMAIL_MODULE = 'adminNewOrder';
+
 // Human-readable names used in messages shown to the vendor (e.g. "The Order
 // module is already assigned to ..."). Mirrors the frontend's
 // EMAIL_MODULE_OPTIONS labels - add an entry alongside every new module key.
@@ -87,6 +93,7 @@ const PROMOTION_EMAIL_FLAGS = {
 const getEmailModuleLabel = (module) => EMAIL_MODULE_LABELS[module] || module;
 
 module.exports = {
+    ADMIN_NEW_ORDER_EMAIL_MODULE,
     EMAIL_MODULES,
     VALID_EMAIL_MODULES,
     EMAIL_MODULE_LABELS,

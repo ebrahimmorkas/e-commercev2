@@ -157,7 +157,7 @@ const checkEmailQuota = async (vendorId, companyMasterData) => {
         const { numberOfEmailsAllowed, numberOfEmailsAllowedPerMonth } = companyMasterData;
 
         if (numberOfEmailsAllowed != null) {
-            const totalSent = await EmailLog.countDocuments({ vendorId, sendStatus: 'SENT' });
+            const totalSent = await EmailLog.countDocuments({ vendorId, sendStatus: 'SENT', isPlatformEmail: { $ne: true } });
             if (totalSent >= numberOfEmailsAllowed) {
                 return common.returnResult(false, 403, 'You have reached the total number of emails allowed for your account.');
             }
@@ -171,6 +171,8 @@ const checkEmailQuota = async (vendorId, companyMasterData) => {
             const sentThisMonth = await EmailLog.countDocuments({
                 vendorId,
                 sendStatus: 'SENT',
+                // Platform-sent emails (platformEmailService) are not the vendor's.
+                isPlatformEmail: { $ne: true },
                 createdAt: { $gte: startOfMonth }
             });
             if (sentThisMonth >= numberOfEmailsAllowedPerMonth) {
@@ -379,7 +381,10 @@ const retryFailedEmails = async ({ maxAgeMinutes = 60, limit = 50 } = {}) => {
             retrySucceededLogId: null,
             createdAt: { $gte: cutoff },
             attachmentCount: 0,
-            imageCount: 0
+            imageCount: 0,
+            // Sent through the platform's account, not the vendor's - replaying
+            // it through sendEmail() would send it from the wrong account.
+            isPlatformEmail: { $ne: true }
         }).limit(limit);
 
         const results = [];
