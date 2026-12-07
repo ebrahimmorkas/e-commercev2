@@ -27,6 +27,7 @@ const { EMAIL_MODULES } = require('../constants/emailModuleConstants');
 const { ORDER_NOTIFICATION_TYPES } = require('../constants/orderRealtimeConstants');
 const { notifyOrderChanged } = require('./orderRealtimeService');
 const lowStockAlertService = require('./lowStockAlertService');
+const adminNewOrderEmailService = require('./adminNewOrderEmailService');
 
 /*
 |--------------------------------------------------------------------------
@@ -378,6 +379,9 @@ const createOrderFromCart = async (vendorId, userId, userCountryId, companyMaste
         lowStockAlertService.sendLowStockAlertInBackground({
             vendorId, stockChanges: stockResult.meta.stockChanges, websiteMasterData, companyMasterData, companySettingsData, userId
         });
+
+        // Emails the vendor's admin about the new order (platform account, outside the vendor's email limits).
+        adminNewOrderEmailService.sendNewOrderEmailToAdminInBackground({ order, companySettingsData, userId });
 
         // Never fails the order: if this can't issue the invoice now, it is issued on first download.
         await invoiceService.tryIssueInvoiceForOrder(order, { companySettingsData, companyMasterData, websiteMasterData });
