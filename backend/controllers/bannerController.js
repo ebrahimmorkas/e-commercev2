@@ -144,7 +144,23 @@ const getAllBanners = async (req, res) => {
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
-        return common.sendSuccess(res, result.statusCode, result.message, result.meta.banners.map(formatBannerForResponse));
+        // Only banners whose start/end window includes right now (checked per request, not baked
+        // into the cached list, so a banner appears/expires on time). Cached dates may be strings.
+        const now = Date.now();
+        // A non-default banner past its end date gets switched off for good (it only costs a DB
+        // write when the cached list actually contains one).
+        if (result.meta.banners.some((b) => !b.isDefault && new Date(b.endDate).getTime() < now)) {
+            await bannerService.deactivateExpiredBanners(vendorId);
+        }
+        let live = result.meta.banners.filter(
+            (b) => new Date(b.startDate).getTime() <= now && new Date(b.endDate).getTime() >= now
+        );
+        // Nothing live (campaign over / switched off): the default banner takes over - see the service.
+        if (live.length === 0) {
+            const fallback = await bannerService.activateDefaultBannerIfNoneLive(vendorId);
+            if (fallback) live = [fallback];
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, live.map(formatBannerForResponse));
     } catch (error) {
         logger.logException('bannerController: getAllBanners - Exception while fetching banners', { vendorId, error });
     }
@@ -159,6 +175,8 @@ const getAllBannersAdmin = async (req, res) => {
         if(!validiyResult.isSuccess) {
             return common.sendError(res, validiyResult.statusCode, validiyResult.message)
         }
+        // Expired banners show as switched off here too.
+        await bannerService.deactivateExpiredBanners(vendorId);
         const result = await bannerService.fetchAllBannersAdmin(vendorId);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);

@@ -520,6 +520,14 @@ const websiteMasterSchema = mongoose.Schema({
         type: Boolean,
         default: false
     },
+    // Site-wide switch for IBAN bank details. Paired with
+    // CompanyMaster.isIbanFeatureOn: when BOTH are on, the vendor's bank
+    // details show / ask for an IBAN in place of the IFSC code (see
+    // bankFieldTemplateService.applyIbanFeature). Off (default) = IFSC code.
+    isIbanFeatureOn: {
+        type: Boolean,
+        default: false
+    },
     // Site-wide kill switch for CompanySettings.gpayNumber - separate from the
     // QR / bank group above, paired with CompanyMaster.showGpayNumber via
     // checkFeatureOnOrOff, see companySettingsService.js.

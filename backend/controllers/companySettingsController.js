@@ -358,7 +358,9 @@ const getBankFields = async (req, res) => {
     if (!countryId) {
       return common.sendError(res, 400, 'Invalid country.');
     }
-    const result = await bankFieldTemplateService.getBankFieldsForCountry(countryId);
+    const result = await bankFieldTemplateService.getBankFieldsForCountry(countryId, {
+      useIban: bankFieldTemplateService.isIbanFeatureOn(req.websiteMasterData, req.companyMasterData),
+    });
     if (!result.isSuccess) {
       return common.sendError(res, result.statusCode, result.message);
     }

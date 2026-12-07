@@ -172,7 +172,9 @@ const prepareBankDetails = async (vendorId, data, companyMasterData, websiteMast
             return common.returnResult(false, 400, 'The bank details were entered for a different country than your store country. Reload the page and enter them again.');
         }
 
-        const { country, fields } = await bankFieldTemplateService.fetchActiveFieldsForCountry(storeCountryId);
+        const { country, fields } = await bankFieldTemplateService.fetchActiveFieldsForCountry(storeCountryId, {
+            useIban: bankFieldTemplateService.isIbanFeatureOn(websiteMasterData, companyMasterData)
+        });
         if (fields.length === 0) {
             return hasAnyValue
                 ? common.returnResult(false, 400, `No bank fields are set up for ${country?.name || 'your store country'} yet, so bank details can't be saved.`)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getOrderByIdAdmin, getOrderStepOptions, advanceOrderStep, assignDeliveryAgent, unassignDeliveryAgent, changeDeliveryDate, setOrderCourier, setOrderShippingPrice, updateOrderShippingPrice, getOrderUserAddresses, updateOrderShippingAddress, addProductsToOrder, updateOrderItems } from '../api/orderAdminApi';
+import { getOrderByIdAdmin, getOrderStepOptions, advanceOrderStep, assignDeliveryAgent, unassignDeliveryAgent, changeDeliveryDate, setOrderCourier, setOrderTrackingNumber, setOrderShippingPrice, updateOrderShippingPrice, getOrderUserAddresses, updateOrderShippingAddress, addProductsToOrder, updateOrderItems } from '../api/orderAdminApi';
 import { useToast } from '../../../../components/common/Toast';
 import { useRealtime } from '../../../realtime/useRealtime';
 import { REALTIME_RECONNECTED } from '../../../../utils/socketClient';
@@ -208,6 +208,22 @@ export const useOrderAdmin = (orderId) => {
     }
   };
 
+  // '' = remove the tracking number.
+  const saveTrackingNumber = async (trackingNumber) => {
+    setMutating(true);
+    try {
+      await setOrderTrackingNumber(orderId, trackingNumber);
+      await refreshOrderSilently();
+      toast.success(trackingNumber ? 'Tracking number saved' : 'Tracking number removed');
+      return true;
+    } catch (err) {
+      toast.error(err.message || 'Could not save the tracking number');
+      return false;
+    } finally {
+      setMutating(false);
+    }
+  };
+
   // courierId null = remove the order's courier.
   const saveCourier = async (courierId) => {
     setMutating(true);
@@ -239,7 +255,7 @@ export const useOrderAdmin = (orderId) => {
     }
   };
 
-  return { order, stepOptions, loading, error, mutating, refetch: fetchOrder, advanceStep, assignAgent, unassignAgent, changeDate, saveCourier, addShippingPrice, editShippingPrice, canEditShippingPrice, canEditShippingAddress, loadUserAddresses, editShippingAddress, canEditOrder, addProducts, updateItems };
+  return { order, stepOptions, loading, error, mutating, refetch: fetchOrder, advanceStep, assignAgent, unassignAgent, changeDate, saveCourier, saveTrackingNumber, addShippingPrice, editShippingPrice, canEditShippingPrice, canEditShippingAddress, loadUserAddresses, editShippingAddress, canEditOrder, addProducts, updateItems };
 };
 
 export default useOrderAdmin;

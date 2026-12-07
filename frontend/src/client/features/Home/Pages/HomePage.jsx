@@ -1,6 +1,6 @@
 import theme from '../theme/theme';
 import { GemIcon } from '../icons';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { getStorefrontProducts } from '../../products/api/productApi';
 import { usePagedProducts } from '../../products/hooks/usePagedProducts';
 import { DEFAULT_SORT } from '../../products/constants/sortOptions';
@@ -24,6 +24,89 @@ const FloatingGems = () => (
   </div>
 );
 
+const SLIDE_MS = 1000;
+
+// One banner's picture or clip (`still`: the outgoing layer - a video there must not restart). The first slide sizes the section (full width, natural height
+// on phones); from sm it fills the section instead.
+const BannerMedia = ({ banner, className, isRotating, onEnded, still = false }) =>
+  banner.video ? (
+    <video
+      key={banner._id || banner.video}
+      className={className}
+      src={banner.video}
+      autoPlay={!still}
+      muted
+      loop={!still && !isRotating}
+      onEnded={isRotating && !still ? onEnded : undefined}
+      playsInline
+      preload={still ? 'metadata' : undefined}
+    />
+  ) : (
+    <img key={banner._id || banner.image} className={className} src={banner.image} alt={banner.name || 'Banner'} />
+  );
+
+/**
+ * The hero banner. When the slide changes (rotation or a dot click) the new one fades in with a
+ * soft zoom while the previous fades out underneath it, instead of cutting instantly. With
+ * several banners, dots under the hero show the position and jump to a slide.
+ */
+const BannerStage = ({ banner, isRotating, next, goTo, count, activeIndex }) => {
+  const [shown, setShown] = useState(banner);
+  const [leaving, setLeaving] = useState(null);
+  const [animate, setAnimate] = useState(false);
+
+  // Adjusting state during render (not in an effect): the slide on screen moved on, so keep the
+  // old one around as the outgoing layer for the length of the transition.
+  const bannerKey = banner._id || banner.image || banner.video;
+  const shownKey = shown._id || shown.image || shown.video;
+  if (bannerKey !== shownKey) {
+    setLeaving(shown);
+    setShown(banner);
+    setAnimate(true);
+  }
+
+  useEffect(() => {
+    if (!leaving) return undefined;
+    const timer = setTimeout(() => setLeaving(null), SLIDE_MS);
+    return () => clearTimeout(timer);
+  }, [leaving]);
+
+  const mediaClass = 'block w-full h-auto sm:h-full sm:object-cover';
+  return (
+    <section className="relative w-full sm:h-screen overflow-hidden sm:bg-slate-900">
+      {leaving && (
+        <div className="absolute inset-0 z-0 animate-banner-out" aria-hidden="true">
+          <BannerMedia banner={leaving} className="h-full w-full object-cover" isRotating={isRotating} still />
+        </div>
+      )}
+      {/* Keyed by the slide so the fade-in restarts on EVERY change, not just the first. On sm+ it
+          fills the section (the section has a fixed height); on phones it is in flow and sets the
+          section's height from the picture. */}
+      <div key={shownKey} className={`relative z-10 sm:absolute sm:inset-0 ${animate ? 'animate-banner-in' : ''}`}>
+        <BannerMedia banner={shown} className={mediaClass} isRotating={isRotating} onEnded={next} />
+      </div>
+
+      {isRotating && count > 1 && (
+        <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 gap-2 sm:bottom-6" role="tablist" aria-label="Banners">
+          {Array.from({ length: count }, (_, i) => (
+            <button
+              key={i}
+              type="button"
+              role="tab"
+              aria-selected={i === activeIndex}
+              aria-label={`Show banner ${i + 1}`}
+              onClick={() => goTo(i)}
+              className={`h-2 rounded-full cursor-pointer transition-all duration-300 ${
+                i === activeIndex ? 'w-6 bg-white' : 'w-2 bg-white/50 hover:bg-white/80'
+              }`}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+};
+
 /**
  * Client-facing storefront landing page: hero banner + every product in one infinite-scroll grid.
  *
@@ -45,7 +128,7 @@ const HomePage = ({ onAddToCart, onProductClick, cartItems = {}, onIncrementItem
   });
 
   const scrollToProducts = () => document.getElementById('all-products')?.scrollIntoView({ behavior: 'smooth' });
-  const { banner, loading: bannerLoading, isRotating, next: nextBanner } = useStorefrontBanner();
+  const { banner, loading: bannerLoading, isRotating, next: nextBanner, goTo: goToBanner, count: bannerCount, activeIndex: activeBanner } = useStorefrontBanner();
   const { companySettings } = useStorefrontCompanySettings();
   const companyName = (companySettings?.companyName || '').trim();
 
@@ -57,34 +140,8 @@ const HomePage = ({ onAddToCart, onProductClick, cartItems = {}, onIncrementItem
         // wrong banner) paints for a frame first and gets swapped out once
         // the fetch resolves, flashing on every load.
         <section className="relative w-full aspect-video sm:aspect-auto sm:h-screen overflow-hidden bg-slate-900" />
-      ) : banner?.video ? (
-        // Full-bleed h-screen + object-cover works on wide screens, but forces
-        // a landscape video into a tall narrow box on mobile - object-cover
-        // then crops away most of the width to fill that height. Below sm,
-        // size the section by the video's own aspect ratio instead and use
-        // object-contain so the whole frame stays visible (letterboxed by the
-        // section background rather than cropped).
-        <section className="relative w-full sm:h-screen overflow-hidden sm:bg-slate-900">
-          <video
-            key={banner._id || banner.video}
-            className="block w-full h-auto sm:absolute sm:inset-0 sm:h-full sm:object-cover"
-            src={banner.video}
-            autoPlay
-            muted
-            loop={!isRotating}
-            onEnded={isRotating ? nextBanner : undefined}
-            playsInline
-          />
-        </section>
-      ) : banner?.image ? (
-        <section className="relative w-full sm:h-screen overflow-hidden sm:bg-slate-900">
-          <img
-            key={banner._id || banner.image}
-            className="block w-full h-auto sm:absolute sm:inset-0 sm:h-full sm:object-cover"
-            src={banner.image}
-            alt={banner.name || 'Banner'}
-          />
-        </section>
+      ) : banner?.video || banner?.image ? (
+        <BannerStage banner={banner} isRotating={isRotating} next={nextBanner} goTo={goToBanner} count={bannerCount} activeIndex={activeBanner} />
       ) : (
         // No banner (none uploaded, or the banner/settings request failed): a navy hero with the
         // company name. Every failure path lands here, so shoppers never see an empty or
@@ -108,8 +165,8 @@ const HomePage = ({ onAddToCart, onProductClick, cartItems = {}, onIncrementItem
       <CertificateSection />
 
       <section id="all-products" className={`${theme.section.wrapper} scroll-mt-20`}>
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+        <div className={theme.section.toolbar}>
+          <div className={theme.section.toolbarHeading}>
             <h2 className={`${theme.section.headingLayout} ${theme.section.heading}`}>All Products</h2>
             {!loading && !error && total > 0 && (
               <p className={`${theme.section.subheadingLayout} ${theme.section.subheading}`}>
@@ -117,7 +174,9 @@ const HomePage = ({ onAddToCart, onProductClick, cartItems = {}, onIncrementItem
               </p>
             )}
           </div>
-          <SortSelect value={sort} onChange={setSort} disabled={loading} />
+          <div className={theme.section.toolbarSort}>
+            <SortSelect value={sort} onChange={setSort} disabled={loading} />
+          </div>
         </div>
         {loading && <ProductGridSkeleton count={9} />}
 

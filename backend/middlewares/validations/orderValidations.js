@@ -69,6 +69,11 @@ const setOrderCourierSchema = Joi.object({
     courierId: objectId().allow(null).required().label('Courier')
 });
 
+// Empty string = remove the tracking number.
+const setOrderTrackingNumberSchema = Joi.object({
+    trackingNumber: Joi.string().trim().allow('').max(100).required().label('Tracking number')
+});
+
 const setShippingPriceSchema = Joi.object({
     shippingAmount: Joi.number().min(0).max(10000000).precision(2).required().label('Shipping price')
 });
@@ -160,6 +165,7 @@ module.exports = {
     assignDeliveryAgentSchema,
     changeDeliveryDateSchema,
     setOrderCourierSchema,
+    setOrderTrackingNumberSchema,
     cancelOrderSchema,
     setShippingPriceSchema,
     setShippingAddressSchema,

@@ -48,14 +48,16 @@ const AllProductsPage = ({
   return (
     <div className={theme.page.background}>
       <section className={theme.section.wrapper}>
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+        <div className={theme.section.toolbar}>
+          <div className={theme.section.toolbarHeading}>
             <h1 className={`${theme.section.headingLayout} ${theme.section.heading}`}>{heading}</h1>
             <p className={`${theme.section.subheadingLayout} ${theme.section.subheading}`} aria-live="polite">
               {subheading}
             </p>
           </div>
-          <SortSelect value={sort} onChange={onSortChange} disabled={loading} />
+          <div className={theme.section.toolbarSort}>
+            <SortSelect value={sort} onChange={onSortChange} disabled={loading} />
+          </div>
         </div>
 
         {loading && <ProductGridSkeleton count={9} />}

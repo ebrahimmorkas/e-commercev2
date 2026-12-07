@@ -29,10 +29,8 @@ const CertificateModal = ({ imageUrl, onClose }) => {
       aria-modal="true"
       aria-label="Certificate"
     >
-      <div
-        className="relative max-h-full w-full max-w-3xl overflow-auto rounded-2xl bg-white p-3 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+      {/* Shrink-wraps the image (no panel around it), so a click beside it closes the modal. */}
+      <div className="relative" onClick={(e) => e.stopPropagation()}>
         <button
           type="button"
           onClick={onClose}
@@ -43,7 +41,7 @@ const CertificateModal = ({ imageUrl, onClose }) => {
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
           </svg>
         </button>
-        <img src={imageUrl} alt="Certificate" className="mx-auto max-h-[85vh] w-auto rounded-lg object-contain" />
+        <img src={imageUrl} alt="Certificate" className="block max-h-[85vh] w-auto max-w-full" />
       </div>
     </div>
   );

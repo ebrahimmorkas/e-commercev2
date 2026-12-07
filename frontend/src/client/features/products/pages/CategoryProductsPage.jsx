@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import theme from '../../Home/theme/theme';
 import { useStorefrontProductsByCategory } from '../hooks/useStorefrontProductsByCategory';
-import ProductListItem from '../components/ProductListItem';
+import InfiniteProductGrid from '../components/InfiniteProductGrid';
 import { ProductListSkeleton } from '../components/ProductSkeletons';
-import LoadMoreFooter from '../components/LoadMoreFooter';
 import SortSelect from '../components/SortSelect';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import StatusErrorPage from '../../../components/errors/StatusErrorPage';
@@ -13,7 +12,7 @@ import StatusErrorPage from '../../../components/errors/StatusErrorPage';
  * sub-categories - see backend/services/productService.js
  * fetchProductsByCategoryForClient). Reached via the Navbar's Shop mega-menu,
  * which opens this in a new tab at /category/:id rather than navigating the
- * current tab. Loads a page at a time with a "Load more" button, so a big
+ * current tab. Loads a page at a time as you scroll (with Top / Footer arrows), so a big
  * category never blocks the page or the footer.
  */
 const CategoryProductsPage = ({
@@ -37,8 +36,8 @@ const CategoryProductsPage = ({
   return (
     <div className={theme.page.background}>
       <section className={theme.section.wrapper}>
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
+        <div className={theme.section.toolbar}>
+          <div className={theme.section.toolbarHeadingStacked}>
             <h1 className={`${theme.section.headingLayout} ${theme.section.heading}`}>
               {categoryName || (loading ? 'Loading...' : 'Category')}
             </h1>
@@ -46,7 +45,9 @@ const CategoryProductsPage = ({
               {loading ? 'Loading products...' : `${total.toLocaleString('en-IN')} product${total === 1 ? '' : 's'}`}
             </p>
           </div>
-          <SortSelect value={sort} onChange={setSort} disabled={loading} />
+          <div className={theme.section.toolbarSortChips}>
+            <SortSelect chips value={sort} onChange={setSort} disabled={loading} />
+          </div>
         </div>
 
         {loading && <ProductListSkeleton count={6} />}
@@ -56,38 +57,21 @@ const CategoryProductsPage = ({
         )}
 
         {!loading && !error && products.length > 0 && (
-          <>
-            <div className="flex flex-col gap-3 sm:gap-4">
-              {products.map((product) => {
-                const itemId = product.sizeId || product.id;
-                return (
-                  <ProductListItem
-                    key={product.id}
-                    product={product}
-                    quantity={cartItems[itemId] || 0}
-                    onAddToCart={onAddToCart}
-                    onOpen={onProductClick}
-                    onIncrement={() => onIncrementItem?.(itemId)}
-                    onDecrement={() => onDecrementItem?.(itemId)}
-                    onSetQuantity={(quantity) => onSetItemQuantity?.(itemId, quantity)}
-                  />
-                );
-              })}
-            </div>
-            {loadingMore && (
-              <div className="mt-3 sm:mt-4">
-                <ProductListSkeleton count={3} label="Loading more products" />
-              </div>
-            )}
-            <LoadMoreFooter
-              shown={products.length}
-              total={total}
-              hasMore={hasMore}
-              loadingMore={loadingMore}
-              error={loadMoreError}
-              onLoadMore={loadMore}
-            />
-          </>
+          <InfiniteProductGrid
+            view="list"
+            products={products}
+            total={total}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            loadMoreError={loadMoreError}
+            loadMore={loadMore}
+            cartItems={cartItems}
+            onAddToCart={onAddToCart}
+            onProductClick={onProductClick}
+            onIncrementItem={onIncrementItem}
+            onDecrementItem={onDecrementItem}
+            onSetItemQuantity={onSetItemQuantity}
+          />
         )}
       </section>
     </div>

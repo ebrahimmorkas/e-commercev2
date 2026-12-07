@@ -177,7 +177,9 @@ const getCheckoutPaymentOptions = async (vendorId, websiteMasterData, companyMas
         const scannerUrl = detailsCheck.isSuccess ? (settings.paymentScanner?.url || null) : null;
         // The store country's bank fields that are filled in: [{ key, label, value }] or null.
         const bankFields = detailsCheck.isSuccess
-            ? await bankFieldTemplateService.resolveBankDetailsForDisplay(settings)
+            ? await bankFieldTemplateService.resolveBankDetailsForDisplay(settings, {
+                useIban: bankFieldTemplateService.isIbanFeatureOn(websiteMasterData, companyMasterData)
+            })
             : null;
         const bank = bankFields ? { fields: bankFields } : null;
         const hasBankDetails = !!bank;

@@ -127,6 +127,7 @@ const WEBSITE_MASTER = {
     mainPaymentGateway: null,            // null = each vendor uses its own CompanyMaster.paymentGateway
     isShowingPaymentQRCodeAndBankDetailsFeatureOn: true,
     isShowingGpayNumberFeatureOn: true,
+    isIbanFeatureOn: false,                // true (with CompanyMaster.isIbanFeatureOn) = IBAN instead of IFSC
     isShowingPartnerCertificateFeatureOn: true,
 
     // Free Cash

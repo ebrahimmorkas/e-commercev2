@@ -22,7 +22,7 @@ const ProductThumb = ({ src, alt }) => {
   const [broken, setBroken] = useState(false);
 
   return (
-    <div className={`${theme.listCard.imageWrapperLayout} ${theme.card.imageBackground}`}>
+    <div className={theme.listCard.imageWrapperLayout}>
       {src && !broken ? (
         <img
           src={src}
@@ -39,6 +39,7 @@ const ProductThumb = ({ src, alt }) => {
   );
 };
 
+// A small one-line tag rather than a full box: the best tier, and how many more there are.
 const BulkPricing = ({ bulkPricing, isApplied }) => {
   const { formatMoney } = useCurrency();
   if (!bulkPricing?.length) return null;
@@ -46,15 +47,14 @@ const BulkPricing = ({ bulkPricing, isApplied }) => {
   const moreTiers = bulkPricing.length - 1;
 
   return (
-    <div className={`${theme.card.bulkWrapperLayout} ${theme.card.bulkBackground}`}>
-      <p className={`${theme.card.bulkLabelLayout} ${theme.card.bulkLabel}`}>
-        Bulk Pricing{isApplied && <span className="text-emerald-600"> · applied</span>}
-      </p>
-      <p className={`${theme.card.bulkTextLayout} ${theme.card.bulkText}`}>
-        Buy {deal.minimumQuantity}+ at {formatMoney(deal.price)}/unit
-        {moreTiers > 0 && ` · ${moreTiers} more tier${moreTiers > 1 ? 's' : ''}`}
-      </p>
-    </div>
+    <p className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs text-slate-700 sm:gap-2 sm:px-3 sm:py-1 sm:text-sm">
+      <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-amber-600 sm:text-xs">Bulk</span>
+      <span className="truncate">
+        {deal.minimumQuantity}+ at {formatMoney(deal.price)}/unit
+        {moreTiers > 0 && ` · +${moreTiers} more`}
+      </span>
+      {isApplied && <span className="shrink-0 font-semibold text-emerald-600">· applied</span>}
+    </p>
   );
 };
 
@@ -89,11 +89,12 @@ const ProductListItem = ({ product, quantity = 0, onAddToCart, onIncrement, onDe
       className={`${theme.listCard.layout} ${onOpen ? theme.listCard.clickable : ''} ${theme.card.background} ${theme.card.border} ${theme.card.shadow}`}
     >
       <ProductThumb src={product.image} alt={product.name || product.category} />
+      <div className={theme.listCard.contentLayout}>
       <div className={theme.listCard.bodyLayout}>
         <p className={`${theme.card.categoryLayout} ${theme.card.category}`}>{product.category}</p>
-        <h3 className={`${theme.card.nameLayout} ${theme.card.name} truncate`}>{product.name}</h3>
+        <h3 className={`${theme.card.nameLayout} ${theme.card.name} line-clamp-2 sm:line-clamp-3 sm:text-lg sm:font-medium`}>{product.name}</h3>
         <ProductRatingBadge averageRating={product.averageRating} totalReviews={product.totalReviews} className="mt-1" />
-        <p className={`${theme.card.priceLayout} ${theme.card.price}`}>
+        <p className={`${theme.card.priceLayout} ${theme.card.price} sm:text-2xl`}>
           {bulk.isApplied ? formatMoney(bulk.unitPrice) : formatPrice(product, formatMoney)}
           {product.unit && <span className={theme.card.unit}> / {product.unit}</span>}
           {bulk.isApplied && <span className="ml-1.5 text-sm font-normal text-slate-400 line-through">{formatMoney(product.price)}</span>}
@@ -110,6 +111,7 @@ const ProductListItem = ({ product, quantity = 0, onAddToCart, onIncrement, onDe
           onDecrement={onDecrement}
             onSetQuantity={onSetQuantity}
         />
+      </div>
       </div>
     </div>
   );

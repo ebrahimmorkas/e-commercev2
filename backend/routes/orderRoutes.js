@@ -18,6 +18,7 @@ const {
     assignDeliveryAgentSchema,
     changeDeliveryDateSchema,
     setOrderCourierSchema,
+    setOrderTrackingNumberSchema,
     cancelOrderSchema,
     setShippingPriceSchema,
     setShippingAddressSchema,
@@ -205,6 +206,16 @@ router.patch(
     validate(orderIdParamSchema, 'params'),
     validate(setOrderCourierSchema, 'body'),
     orderController.setOrderCourier
+);
+
+// Sets or clears (empty string) the manually entered tracking number.
+router.patch(
+    '/admin/:id/tracking-number',
+    ...vendorContext,
+    authorize('admin'),
+    validate(orderIdParamSchema, 'params'),
+    validate(setOrderTrackingNumberSchema, 'body'),
+    orderController.setOrderTrackingNumber
 );
 
 // Changes only the delivery date of an order that has an agent.

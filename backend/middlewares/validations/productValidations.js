@@ -398,6 +398,8 @@ const updateVariantSchema = variantSchema.keys({
 });
 
 const updateProductSchema = createProductSchema.keys({
+    // null removes a saved precedence (the admin form sends it for an emptied box).
+    precedence: Joi.number().min(1).allow(null).label('Precedence'),
     productId: objectId().required().label('Product ID'),
     variants: Joi.array().items(updateVariantSchema).min(1).required().custom(validateVariantsArray)
         .messages({

@@ -49,9 +49,45 @@ const sanitizeTemplateFields = (rawFields, countryId) => {
     }
 };
 
+// IBAN feature (WebsiteMaster.isIbanFeatureOn AND CompanyMaster.isIbanFeatureOn):
+// the IFSC code field of the store country's template is replaced by an IBAN
+// field - same place, same required-ness. Off by default, so IFSC stays the
+// default. A template that already has an IBAN field (e.g. the UAE) is left as is.
+// The IBAN is stored under its own key, so a vendor's saved IFSC code is kept.
+const IBAN_FIELD_KEY = 'iban';
+const IFSC_FIELD_KEY = 'ifscCode';
+
+const isIbanFeatureOn = (websiteMasterData, companyMasterData) =>
+    websiteMasterData?.isIbanFeatureOn === true && companyMasterData?.isIbanFeatureOn === true;
+
+const applyIbanFeature = (fields, useIban) => {
+    try {
+        if (!useIban) return fields;
+        const ifscField = fields.find((field) => field.key === IFSC_FIELD_KEY);
+        if (!ifscField || fields.some((field) => field.key === IBAN_FIELD_KEY)) return fields;
+        const ibanField = {
+            key: IBAN_FIELD_KEY,
+            label: 'IBAN',
+            type: BANK_FIELD_TYPES.TEXT,
+            isRequired: ifscField.isRequired,
+            isUppercase: true,
+            placeholder: 'e.g. AE070331234567890123456',
+            minLength: 15,
+            maxLength: 34,
+            pattern: '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$',
+            patternMessage: 'IBAN must be 2 letters, 2 digits, then up to 30 letters or digits, without spaces (e.g. AE070331234567890123456).',
+            displayOrder: ifscField.displayOrder,
+            status: 'A'
+        };
+        return fields.map((field) => (field === ifscField ? ibanField : field));
+    } catch (err) {
+        throw err;
+    }
+};
+
 // { country: { _id, name } | null, fields: [] } - fields is empty when the
 // country has no active template (or none of its fields is usable).
-const fetchActiveFieldsForCountry = async (countryId) => {
+const fetchActiveFieldsForCountry = async (countryId, { useIban = false } = {}) => {
     try {
         if (!countryId) return { country: null, fields: [] };
         const [country, template] = await Promise.all([
@@ -60,7 +96,7 @@ const fetchActiveFieldsForCountry = async (countryId) => {
         ]);
         return {
             country: country ? { _id: country._id, name: country.country_name } : null,
-            fields: template ? sanitizeTemplateFields(template.fields, countryId) : []
+            fields: template ? applyIbanFeature(sanitizeTemplateFields(template.fields, countryId), useIban) : []
         };
     } catch (err) {
         throw err;
@@ -70,13 +106,13 @@ const fetchActiveFieldsForCountry = async (countryId) => {
 // For the admin form (Company Settings > Payment & Bank): the fields of a
 // country - usually the store country, or the one just picked on the
 // General tab before saving.
-const getBankFieldsForCountry = async (countryId) => {
+const getBankFieldsForCountry = async (countryId, { useIban = false } = {}) => {
     try {
         const country = await CountryMaster.findOne({ _id: countryId, status: 'A' }).select('_id').lean();
         if (!country) {
             return common.returnResult(false, 404, 'The selected country is not available.');
         }
-        const result = await fetchActiveFieldsForCountry(countryId);
+        const result = await fetchActiveFieldsForCountry(countryId, { useIban });
         const message = result.fields.length > 0
             ? 'Bank fields fetched successfully'
             : `No bank fields are set up for ${result.country?.name || 'this country'} yet.`;
@@ -180,11 +216,11 @@ const displayValueOf = (field, value) => {
 // display order - or null when there is nothing to show (no store country,
 // no template for it, or nothing filled in).
 // companySettingsData may be the cached (JSON) copy, so ids are compared as strings.
-const resolveBankDetailsForDisplay = async (companySettingsData) => {
+const resolveBankDetailsForDisplay = async (companySettingsData, { useIban = false } = {}) => {
     try {
         const countryId = companySettingsData?.storeCountryId;
         if (!countryId) return null;
-        const { fields } = await fetchActiveFieldsForCountry(countryId);
+        const { fields } = await fetchActiveFieldsForCountry(countryId, { useIban });
         if (fields.length === 0) return null;
         const saved = savedValuesForCountry(companySettingsData.bankDetails, countryId);
         const rows = fields
@@ -197,6 +233,8 @@ const resolveBankDetailsForDisplay = async (companySettingsData) => {
 };
 
 module.exports = {
+    isIbanFeatureOn,
+    applyIbanFeature,
     sanitizeTemplateFields,
     fetchActiveFieldsForCountry,
     getBankFieldsForCountry,
