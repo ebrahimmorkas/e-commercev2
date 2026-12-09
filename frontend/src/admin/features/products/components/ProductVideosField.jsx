@@ -132,6 +132,15 @@ const ProductVideosField = ({ size, videoControls }) => {
               event.target.value = '';
             }}
           />
+          <label className="flex items-center gap-2 mb-2 text-sm text-gray-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={!!videoControls.removeAudio}
+              onChange={(event) => videoControls.setRemoveAudio(event.target.checked)}
+              className="h-4 w-4 rounded border-gray-300"
+            />
+            Remove audio (upload without sound)
+          </label>
           <Button type="button" size="sm" variant={theme.button.secondary} disabled={isLimitReached} onClick={() => inputRef.current?.click()}>
             Add videos
           </Button>

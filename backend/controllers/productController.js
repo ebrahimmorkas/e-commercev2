@@ -6,6 +6,7 @@ const fs = require('fs');
 const currencyService = require('../services/currencyService');
 const logger = require('../utils/logger.js');
 const common = require('../utils/common');
+const bulkPricing = require('../utils/bulkPricing');
 
 // --- ObjectId encode/decode helpers ------------------------------------------
 // Product has the deepest id surface in the app (own id + FK refs at the
@@ -165,10 +166,23 @@ const formatProductForResponse = (productDoc) => {
 
 // Storefront copy of a product: the vendor's custom field values are admin-only,
 // and a field the vendor has hidden (e.g. the product code) is not sent either.
-const formatProductForClient = (productDoc, fieldConfigData) => {
+// isBulkPricingOn false (the bulk pricing feature is off for this store, in
+// WebsiteMaster or CompanyMaster): the tiers are not sent at all, so the
+// storefront shows no bulk offer that checkout would not honour.
+const formatProductForClient = (productDoc, fieldConfigData, isBulkPricingOn = true) => {
     const product = formatProductForResponse(productDoc);
     if (!product) return product;
     const { customFieldValues: _adminOnly, ...clientProduct } = product;
+    if (!isBulkPricingOn) {
+        clientProduct.bulkPricing = [];
+        if (Array.isArray(clientProduct.variants)) {
+            clientProduct.variants = clientProduct.variants.map((variant) => ({
+                ...variant,
+                bulkPricing: [],
+                sizes: Array.isArray(variant.sizes) ? variant.sizes.map((size) => ({ ...size, bulkPricing: [] })) : variant.sizes
+            }));
+        }
+    }
     if (fieldConfigService.isFieldHidden(fieldConfigData, FIELD_CONFIG_ENTITIES.PRODUCT, 'productCode')) {
         delete clientProduct.productCode;
     }
@@ -321,7 +335,8 @@ const getAllProductsClient = async (req, res) => {
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
-        const meta = { ...result.meta, products: result.meta.products.map((p) => formatProductForClient(p, req.fieldConfigData)) };
+        const isBulkPricingOn = await bulkPricing.isBulkPricingActive(vendorId, req.websiteMasterData, req.companyMasterData);
+        const meta = { ...result.meta, products: result.meta.products.map((p) => formatProductForClient(p, req.fieldConfigData, isBulkPricingOn)) };
         return common.sendSuccess(res, result.statusCode, result.message, meta);
     } catch (error) {
         return handleError(res, 'Error fetching products for client', error, { vendorId });
@@ -341,7 +356,8 @@ const getProductByIdClient = async (req, res) => {
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
-        const meta = { ...result.meta, product: formatProductForClient(result.meta.product, req.fieldConfigData) };
+        const isBulkPricingOn = await bulkPricing.isBulkPricingActive(vendorId, req.websiteMasterData, req.companyMasterData);
+        const meta = { ...result.meta, product: formatProductForClient(result.meta.product, req.fieldConfigData, isBulkPricingOn) };
         return common.sendSuccess(res, result.statusCode, result.message, meta);
     } catch (error) {
         return handleError(res, 'Error fetching product by id for client', error, { vendorId, id });
@@ -358,7 +374,8 @@ const getProductsByBrand = async (req, res) => {
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
-        const meta = { ...result.meta, products: result.meta.products.map((p) => formatProductForClient(p, req.fieldConfigData)) };
+        const isBulkPricingOn = await bulkPricing.isBulkPricingActive(vendorId, req.websiteMasterData, req.companyMasterData);
+        const meta = { ...result.meta, products: result.meta.products.map((p) => formatProductForClient(p, req.fieldConfigData, isBulkPricingOn)) };
         return common.sendSuccess(res, result.statusCode, result.message, meta);
     } catch (error) {
         return handleError(res, 'Error fetching products by brand', error, { vendorId, brandId });
@@ -375,7 +392,8 @@ const getProductsByCategory = async (req, res) => {
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
-        const meta = { ...result.meta, products: result.meta.products.map((p) => formatProductForClient(p, req.fieldConfigData)) };
+        const isBulkPricingOn = await bulkPricing.isBulkPricingActive(vendorId, req.websiteMasterData, req.companyMasterData);
+        const meta = { ...result.meta, products: result.meta.products.map((p) => formatProductForClient(p, req.fieldConfigData, isBulkPricingOn)) };
         return common.sendSuccess(res, result.statusCode, result.message, meta);
     } catch (error) {
         return handleError(res, 'Error fetching products by category', error, { vendorId, categoryId });

@@ -323,7 +323,7 @@ const SizeEditor = ({
         items={[
           {
             key: 'overrides',
-            title: <AccordionTitle icon={LayersIcon}>Overrides (description, disclaimer, bulk pricing)</AccordionTitle>,
+            title: <AccordionTitle icon={LayersIcon}>Overrides ({isBulkPricingFeatureOn ? 'description, disclaimer, bulk pricing' : 'description, disclaimer'})</AccordionTitle>,
             content: (
               <div className="space-y-3">
                 <Checkbox label="Same description as variant" checked={size.isDescriptionSameFromVariantsDetails} onChange={(e) => patch({ isDescriptionSameFromVariantsDetails: e.target.checked })} />
@@ -332,13 +332,16 @@ const SizeEditor = ({
                 <Checkbox label="Same disclaimer as variant" checked={size.isDisclaimerSameFromVariantsDetails} onChange={(e) => patch({ isDisclaimerSameFromVariantsDetails: e.target.checked })} />
                 <InputField label="Additional Disclaimer" value={size.sizeAdditionalDisclaimer} onChange={(e) => patch({ sizeAdditionalDisclaimer: e.target.value })} />
 
-                <Checkbox label="Same bulk pricing as variant" checked={size.isBulkPricingSameFromVariantsDetails} onChange={(e) => patch({ isBulkPricingSameFromVariantsDetails: e.target.checked })} />
-                <BulkPricingListEditor
-                  label="Additional Bulk Pricing"
-                  value={size.sizeAdditionalBulkPricing}
-                  onChange={(v) => patch({ sizeAdditionalBulkPricing: v })}
-                  disabled={!isBulkPricingFeatureOn}
-                />
+                {isBulkPricingFeatureOn && (
+                  <>
+                    <Checkbox label="Same bulk pricing as variant" checked={size.isBulkPricingSameFromVariantsDetails} onChange={(e) => patch({ isBulkPricingSameFromVariantsDetails: e.target.checked })} />
+                    <BulkPricingListEditor
+                      label="Additional Bulk Pricing"
+                      value={size.sizeAdditionalBulkPricing}
+                      onChange={(v) => patch({ sizeAdditionalBulkPricing: v })}
+                    />
+                  </>
+                )}
               </div>
             ),
           },

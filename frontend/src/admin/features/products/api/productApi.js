@@ -83,8 +83,10 @@ export const getProductVideoSettings = () => apiRequest(`${BASE}/product-video-s
  * @param {File} file
  * @param {{ onProgress?: (fraction: number) => void, signal?: AbortSignal }} [options]
  */
-export const uploadProductVideo = (file, { onProgress, signal } = {}) => {
+export const uploadProductVideo = (file, { onProgress, signal, removeAudio = false } = {}) => {
   const formData = new FormData();
+  // Text fields go before the file so the server has them when the file arrives.
+  if (removeAudio) formData.append('removeAudio', 'true');
   formData.append('video', file);
   return apiUpload(`${BASE}/upload-product-video`, { body: formData, onProgress, signal });
 };

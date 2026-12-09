@@ -7,7 +7,8 @@
 const theme = {
   // The logo image itself comes from Company Settings (Header.jsx); nothing shows when none is uploaded.
   logo: {
-    className: 'h-16 sm:h-20 w-auto object-contain',
+    // max-w keeps wide (horizontal) logos from pushing the cart/login off small screens.
+    className: 'h-16 sm:h-20 w-auto max-w-[170px] sm:max-w-[280px] object-contain',
   },
   header: {
     background: 'bg-white',

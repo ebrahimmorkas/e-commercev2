@@ -5,6 +5,7 @@ const videoUploadService = require('./videoUploadService');
 const redisService = require('./redisService');
 const redisKeys = require('../utils/redisKeys');
 const common = require('../utils/common');
+const { stripAudioFromUploadedFile } = require('../utils/stripVideoAudio');
 const logger = require('../utils/logger');
 const {
     PRODUCT_VIDEO_MODULE,
@@ -157,7 +158,7 @@ const toVideoResponse = (videoAsset) => {
 
 // One video, from a temp file on disk (multer diskStorage, or a file a bulk
 // run extracted from its videos zip). The temp file is always removed.
-const uploadProductVideo = async ({ vendorId, userId, file, companyMasterData, websiteMasterData }) => {
+const uploadProductVideo = async ({ vendorId, userId, file, removeAudio = false, companyMasterData, websiteMasterData }) => {
     try {
         if (!file) {
             return common.returnResult(false, 400, 'Video file is required.');
@@ -180,6 +181,16 @@ const uploadProductVideo = async ({ vendorId, userId, file, companyMasterData, w
             const maxSizeMB = resolveProductVideoMaxSizeMB(companyMasterData, websiteMasterData);
             if (maxSizeMB !== null && file.size > maxSizeMB * 1024 * 1024) {
                 return common.returnResult(false, 413, `Video "${file.originalname}" exceeds the allowed limit of ${maxSizeMB}MB.`);
+            }
+
+            // Optional: store the video without its sound track (the temp file is swapped for an audio-free copy).
+            if (removeAudio === true) {
+                try {
+                    await stripAudioFromUploadedFile(file);
+                } catch (stripErr) {
+                    logger.logWarning('productVideoService - could not remove the audio from a product video', { vendorId, error: stripErr });
+                    return common.returnResult(false, 500, 'The audio could not be removed from this video. Upload it as it is, or try again.');
+                }
             }
 
             // Size and format are checked above against the product rules, so
