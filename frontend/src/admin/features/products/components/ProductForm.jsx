@@ -80,6 +80,24 @@ const validateVariants = (draft) => {
   return null;
 };
 
+// The backend's Joi errors carry a dotted path ("name", "variants.0.sizes.1.price"). Turn the first one into
+// the same structured error the client validators produce so the form can jump to and mark that field.
+const serverErrorToFieldError = (errors) => {
+  const first = Array.isArray(errors) ? errors.find((e) => e?.field) : null;
+  if (!first) return null;
+  const parts = String(first.field).split('.');
+  if (parts[0] === 'variants' && parts.length >= 2 && /^\d+$/.test(parts[1])) {
+    const variantIndex = Number(parts[1]);
+    if (parts[2] === 'sizes' && /^\d+$/.test(parts[3] || '')) {
+      return { field: parts[4] || 'sizeName', variantIndex, sizeIndex: Number(parts[3]), message: first.message, step: 1 };
+    }
+    return { field: 'variantSizes', variantIndex, message: first.message, step: 1 };
+  }
+  if (parts[0] === 'variants') return { field: 'variants', message: first.message, step: 1 };
+  if (parts[0] === 'customFieldValues' && parts[1]) return { field: `customField:${parts[1]}`, message: first.message, step: 0 };
+  return { field: parts[0], message: first.message, step: 0 };
+};
+
 // Serializable fingerprint of a draft, used only to tell "the admin has typed something" from "untouched".
 // Files can't be JSON-stringified (they'd all become {}), so they're reduced to name + size.
 const draftSnapshot = (draft) => JSON.stringify(draft, (key, value) => (value instanceof File ? `file:${value.name}:${value.size}` : value));
@@ -205,7 +223,12 @@ const ProductForm = ({ mode = 'add', initialDraft, lookups, onSubmit, onCancel, 
     // Marked before the call: on success the page closes the form straight
     // away, and the uploaded videos must not be removed then.
     videoControls.markSaving();
-    const isSaved = await onSubmit(payload, mainImages, additionalImageUploads);
+    const isSaved = await onSubmit(payload, mainImages, additionalImageUploads, (errors) => {
+      const serverError = serverErrorToFieldError(errors);
+      if (!serverError) return;
+      setStep(serverError.step);
+      setFieldError({ ...serverError, id: Date.now() });
+    });
     if (isSaved === false) videoControls.markSaveFailed();
     else videoControls.markSaved();
   };

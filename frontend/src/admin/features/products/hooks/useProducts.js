@@ -109,7 +109,7 @@ export const useProducts = () => {
     }
   };
 
-  const createProduct = async (payload, mainImages, additionalImageUploads) => {
+  const createProduct = async (payload, mainImages, additionalImageUploads, onServerErrors) => {
     setMutating(true);
     try {
       await productApi.createProduct(payload, mainImages, additionalImageUploads);
@@ -118,13 +118,14 @@ export const useProducts = () => {
       return true;
     } catch (err) {
       toast.error(describeError(err));
+      onServerErrors?.(err.errors);
       return false;
     } finally {
       setMutating(false);
     }
   };
 
-  const editProduct = async (payload, mainImages, additionalImageUploads) => {
+  const editProduct = async (payload, mainImages, additionalImageUploads, onServerErrors) => {
     setMutating(true);
     try {
       await productApi.updateProduct(payload, mainImages, additionalImageUploads);
@@ -133,6 +134,7 @@ export const useProducts = () => {
       return true;
     } catch (err) {
       toast.error(describeError(err));
+      onServerErrors?.(err.errors);
       return false;
     } finally {
       setMutating(false);

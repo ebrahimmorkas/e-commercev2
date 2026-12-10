@@ -211,11 +211,11 @@ const ProductsPage = () => {
     else closeForm();
   };
 
-  const handleSubmit = async (payload, mainImages, additionalImageUploads) => {
+  const handleSubmit = async (payload, mainImages, additionalImageUploads, onServerErrors) => {
     const success =
       view === 'edit'
-        ? await editProduct(payload, mainImages, additionalImageUploads)
-        : await createProduct(payload, mainImages, additionalImageUploads);
+        ? await editProduct(payload, mainImages, additionalImageUploads, onServerErrors)
+        : await createProduct(payload, mainImages, additionalImageUploads, onServerErrors);
     if (success) closeForm();
     // ProductForm needs to know - it removes unsaved video uploads otherwise.
     return success;
