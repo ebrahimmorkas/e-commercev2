@@ -6,6 +6,16 @@ const mongoose = require('mongoose');
 // invoice that has already been issued. The PDF itself is NOT stored: it is rendered on
 // demand from this document (see invoicePdfService.js), which is deterministic.
 
+// One part of an Indian GST split: CGST / SGST / UTGST / IGST with its rate and amount.
+const taxComponentSchema = new mongoose.Schema(
+    {
+        label: { type: String, required: true, trim: true },
+        rate: { type: Number, required: true, min: 0 },
+        amount: { type: Number, required: true, min: 0 }
+    },
+    { _id: false }
+);
+
 const invoiceLineSchema = new mongoose.Schema(
     {
         description: { type: String, required: true, trim: true },
@@ -17,6 +27,8 @@ const invoiceLineSchema = new mongoose.Schema(
         // Sum of the line's tax rates (e.g. 5 for VAT 5%, 18 for CGST 9 + SGST 9)
         taxRate: { type: Number, required: true, min: 0, default: 0 },
         taxAmount: { type: Number, required: true, min: 0, default: 0 },
+        // GST split of taxAmount (only when the invoice has a gstSupplyType)
+        taxComponents: { type: [taxComponentSchema], default: [] },
         total: { type: Number, required: true, min: 0 }
     },
     { _id: false }
@@ -86,6 +98,9 @@ const invoiceSchema = new mongoose.Schema(
         // UAE, "GSTIN" in India, "Tax ID" elsewhere), fixed at issue time. Invoices issued
         // before this field existed were all UAE-style, hence the default.
         taxIdLabel: { type: String, trim: true, default: 'TRN' },
+        // Indian GST: INTRA = CGST + SGST/UTGST columns, INTER = IGST column. null = no split
+        // (not India, or an order from before the split) - one tax column, as before.
+        gstSupplyType: { type: String, enum: ['INTRA', 'INTER', null], default: null },
 
         seller: {
             type: new mongoose.Schema(
@@ -173,7 +188,8 @@ const invoiceSchema = new mongoose.Schema(
                     {
                         rate: { type: Number, required: true },
                         taxableValue: { type: Number, required: true },
-                        taxAmount: { type: Number, required: true }
+                        taxAmount: { type: Number, required: true },
+                        components: { type: [taxComponentSchema], default: [] }
                     },
                     { _id: false }
                 )

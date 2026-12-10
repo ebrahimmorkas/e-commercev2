@@ -1,27 +1,30 @@
+import { buildTaxRows } from '../../../../utils/taxRows';
+
 /**
  * The Tax line(s) of the cart/checkout Order Summary, from a
  * /cart/tax-estimate result (see hooks/useTaxEstimate.js): one row per tax
- * when several apply, a single "Tax" row otherwise.
+ * when several apply - for Indian GST one row per CGST/SGST/IGST part - and a
+ * single "Tax" row otherwise.
  *
  * @param {Object|null} props.estimate
  * @param {(amount: number) => string} props.formatMoney
  */
 const TaxEstimateRows = ({ estimate, formatMoney }) => {
   if (!estimate) return null;
-  const taxes = estimate.taxes || [];
+  const rows = buildTaxRows(estimate.taxes);
 
   return (
     <>
-      {taxes.length > 1 ? (
-        taxes.map((tax) => (
-          <div key={tax.taxId || tax.taxName} className="mt-2 flex justify-between text-sm text-slate-600">
-            <span>{tax.taxName}</span>
-            <span>{formatMoney(tax.taxAmount)}</span>
+      {rows.length > 1 ? (
+        rows.map((row) => (
+          <div key={row.key} className="mt-2 flex justify-between text-sm text-slate-600">
+            <span>{row.label}</span>
+            <span>{formatMoney(row.amount)}</span>
           </div>
         ))
       ) : (
         <div className="mt-2 flex justify-between text-sm text-slate-600">
-          <span>{taxes[0]?.taxName || 'Tax'}</span>
+          <span>{rows[0]?.label || 'Tax'}</span>
           <span>{formatMoney(estimate.totalTaxAmount)}</span>
         </div>
       )}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatOrderMoney } from '../utils/formatOrder';
+import { buildTaxRows } from '../../../../utils/taxRows';
 import { StarRating } from '../../reviews/components/StarRating';
 
 const RETURN_EXCHANGE_LABELS = {
@@ -104,9 +105,9 @@ const OrderItemRow = ({ item, order, reviewEntry, onWriteReview, onEditReview })
       <p className="text-sm font-semibold text-slate-900 mt-0.5">{formatOrderMoney(order, item.lineAmount)}</p>
       {item.taxBreakdown?.length > 0 && (
         <div className="mt-1 text-[11px] text-slate-400 space-y-0.5">
-          {item.taxBreakdown.map((tax) => (
-            <p key={tax.taxId || tax.taxName}>
-              {tax.taxName}: {formatOrderMoney(order, tax.taxAmount)}
+          {buildTaxRows(item.taxBreakdown).map((row) => (
+            <p key={row.key}>
+              {row.label}: {formatOrderMoney(order, row.amount)}
             </p>
           ))}
         </div>

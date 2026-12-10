@@ -10,6 +10,7 @@ const emailService = require('./emailService');
 const invoicePdfService = require('./invoicePdfService');
 const bankFieldTemplateService = require('./bankFieldTemplateService');
 const taxIdService = require('./taxIdService');
+const taxCalculationService = require('./taxCalculationService');
 const common = require('../utils/common');
 const logger = require('../utils/logger');
 const { amountInWords } = require('../utils/amountInWords');
@@ -113,16 +114,55 @@ const buildBuyer = async (order) => {
     }
 };
 
+// Adds components ([{ label, rate, amount }]) into `into`, by label.
+const addComponents = (into, components, round) => {
+    (components || []).forEach((component) => {
+        const existing = into.find((item) => item.label === component.label);
+        if (existing) {
+            existing.rate = roundTo(existing.rate + component.rate, 4);
+            existing.amount = round(existing.amount + component.amount);
+        } else {
+            into.push({ label: component.label, rate: component.rate, amount: round(component.amount) });
+        }
+    });
+    return into;
+};
+
+// The order's GST split (taxCalculationService.resolveGstSupply), read back from its lines:
+// INTRA (CGST + SGST/UTGST) or INTER (IGST). null when nothing is split, or - never expected -
+// when lines disagree; the invoice then keeps a single tax column.
+const deriveGstSupply = (items) => {
+    const labels = new Set();
+    items.forEach((item) => (item.taxBreakdown || []).forEach((tax) => (tax.components || []).forEach((component) => labels.add(component.label))));
+    const isInter = labels.has('IGST');
+    const isIntra = labels.has('CGST');
+    if (isInter === isIntra) return null;
+    return isInter
+        ? { supplyType: taxCalculationService.GST_SUPPLY_TYPE.INTER, isUtgst: false }
+        : { supplyType: taxCalculationService.GST_SUPPLY_TYPE.INTRA, isUtgst: labels.has('UTGST') };
+};
+
 // Turns the order's frozen line items/totals into invoice lines and reconciled totals.
 const buildLinesAndTotals = (order, { roundOffToWhole = false } = {}) => {
     const decimals = order.currencyDecimalPlaces ?? 2;
     const round = (value) => roundTo(value, decimals);
+    const gstSupply = deriveGstSupply(order.items);
 
     const taxNames = new Set();
     const lines = order.items.map((item) => {
         (item.taxBreakdown || []).forEach((tax) => taxNames.add(tax.taxName));
         const taxRate = roundTo((item.taxBreakdown || []).reduce((sum, tax) => sum + tax.taxRate, 0), 4);
         const taxAmount = round(item.lineTaxAmount || 0);
+        let taxComponents = [];
+        if (gstSupply) {
+            taxComponents = (item.taxBreakdown || []).reduce((acc, tax) => addComponents(acc, tax.components, round), []);
+            // A taxed line saved before the split existed (on an order edited since): split it the same way.
+            if (taxComponents.length === 0 && taxAmount > 0) {
+                taxComponents = taxCalculationService.redistributeComponents(
+                    taxCalculationService.gstComponentRates(taxRate, gstSupply), taxAmount, round
+                );
+            }
+        }
         return {
             description: [item.productName, item.variantName, item.sizeName].filter(Boolean).join(' - '),
             sku: item.sku || null,
@@ -131,16 +171,22 @@ const buildLinesAndTotals = (order, { roundOffToWhole = false } = {}) => {
             amount: round(item.lineAmount),
             taxRate,
             taxAmount,
+            taxComponents,
             total: round(item.lineAmount + taxAmount)
         };
     });
 
-    // Group the tax summary by rate.
+    // Group the tax summary by rate (with the CGST/SGST/IGST split of each rate when there is one).
     const byRate = new Map();
     lines.forEach((line) => {
-        const row = byRate.get(line.taxRate) || { rate: line.taxRate, taxableValue: 0, taxAmount: 0 };
+        const row = byRate.get(line.taxRate) || { rate: line.taxRate, taxableValue: 0, taxAmount: 0, components: [] };
         row.taxableValue = round(row.taxableValue + line.amount);
         row.taxAmount = round(row.taxAmount + line.taxAmount);
+        line.taxComponents.forEach((component) => {
+            const existing = row.components.find((item) => item.label === component.label);
+            if (existing) existing.amount = round(existing.amount + component.amount);
+            else row.components.push({ label: component.label, rate: component.rate, amount: component.amount });
+        });
         byRate.set(line.taxRate, row);
     });
     const taxSummary = [...byRate.values()].sort((a, b) => b.rate - a.rate);
@@ -165,12 +211,26 @@ const buildLinesAndTotals = (order, { roundOffToWhole = false } = {}) => {
     return {
         lines,
         taxSummary,
+        gstSupplyType: gstSupply ? gstSupply.supplyType : null,
         taxLabel: deriveTaxLabel([...taxNames]),
         totals: {
             totalQuantity: lines.reduce((sum, line) => sum + line.quantity, 0),
             subtotal, discount, freeCash, shipping, additionalCharges, adjustment, roundOff, taxTotal, grandTotal
         }
     };
+};
+
+// The 2-digit GST state code (StateMaster.state_code) of an Indian state, by name - the order
+// keeps only the state's name. null when it isn't found or isn't a numeric GST code.
+const findGstStateCode = async (stateName, countryId) => {
+    try {
+        if (!stateName || !countryId) return null;
+        const escaped = String(stateName).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const state = await StateMaster.findOne({ country_id: countryId, state_name: new RegExp(`^${escaped}$`, 'i') }).select('state_code').lean();
+        return state && /^\d{2}$/.test(state.state_code || '') ? state.state_code : null;
+    } catch (err) {
+        throw err;
+    }
 };
 
 /**
@@ -183,14 +243,18 @@ const buildLinesAndTotals = (order, { roundOffToWhole = false } = {}) => {
 const buildOrderDerivedInvoiceFields = async (order, { seller, companySettingsData }) => {
     try {
         const buyer = await buildBuyer(order);
-        const { lines, taxSummary, taxLabel, totals } = buildLinesAndTotals(order, {
+        const { lines, taxSummary, gstSupplyType, taxLabel, totals } = buildLinesAndTotals(order, {
             roundOffToWhole: companySettingsData?.invoiceRoundOffToWhole === true
         });
 
         const shipping = order.shippingAddressSnapshot;
+        const placeStateName = shipping ? shipping.stateName : seller?.region;
+        // A GST invoice names the place of supply with its state code, e.g. "Maharashtra (27)".
+        const placeStateCode = gstSupplyType ? await findGstStateCode(placeStateName, companySettingsData?.storeCountryId) : null;
+        const placeStateLabel = placeStateName && placeStateCode ? `${placeStateName} (${placeStateCode})` : placeStateName;
         const placeOfSupply = shipping
-            ? [shipping.stateName, shipping.countryName].filter(Boolean).join(', ')
-            : [seller?.region, seller?.country].filter(Boolean).join(', ') || null;
+            ? [placeStateLabel, shipping.countryName].filter(Boolean).join(', ')
+            : [placeStateLabel, seller?.country].filter(Boolean).join(', ') || null;
 
         return {
             buyer,
@@ -198,6 +262,7 @@ const buildOrderDerivedInvoiceFields = async (order, { seller, companySettingsDa
             lines,
             totals,
             taxSummary,
+            gstSupplyType,
             taxLabel,
             amountInWords: amountInWords(totals.grandTotal, order.currencyCode, order.currencyDecimalPlaces),
             taxAmountInWords: amountInWords(totals.taxTotal, order.currencyCode, order.currencyDecimalPlaces)
@@ -242,7 +307,7 @@ const issueInvoiceForOrder = async (order, { companySettingsData, companyMasterD
         const issuedAt = new Date();
         const year = issuedAt.getFullYear();
         const seller = await buildSeller(companySettingsData);
-        const { buyer, placeOfSupply, lines, totals, taxSummary, taxLabel, amountInWords: totalInWords, taxAmountInWords } =
+        const { buyer, placeOfSupply, lines, totals, taxSummary, gstSupplyType, taxLabel, amountInWords: totalInWords, taxAmountInWords } =
             await buildOrderDerivedInvoiceFields(order, { seller, companySettingsData });
 
         const sequence = await counterService.getNextSequenceValue(vendorId, `invoiceNumber:${year}`);
@@ -262,6 +327,7 @@ const issueInvoiceForOrder = async (order, { companySettingsData, companyMasterD
                 issuedAt,
                 isTaxInvoice: !!seller.trn,
                 taxLabel,
+                gstSupplyType,
                 taxIdLabel: taxIdProfile.label,
                 seller,
                 bank: await buildBank(companySettingsData, {

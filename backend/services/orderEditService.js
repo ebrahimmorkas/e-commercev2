@@ -370,12 +370,21 @@ const isManualTaxLine = (line) => {
 // The taxes saved on a line, scaled to its new amount (same rates).
 const scaleTaxBreakdown = (taxBreakdown, ratio, roundMoney) => {
     try {
-        return (taxBreakdown || []).map((tax) => ({
-            taxId: tax.taxId || null,
-            taxName: tax.taxName,
-            taxRate: tax.taxRate,
-            taxAmount: roundMoney(tax.taxAmount * ratio)
-        }));
+        return (taxBreakdown || []).map((tax) => {
+            const taxAmount = roundMoney(tax.taxAmount * ratio);
+            return {
+                taxId: tax.taxId || null,
+                taxName: tax.taxName,
+                taxRate: tax.taxRate,
+                taxAmount,
+                // Same GST split (CGST + SGST, or IGST), re-shared from the new amount.
+                components: taxCalculationService.redistributeComponents(
+                    (tax.components || []).map((component) => ({ label: component.label, rate: component.rate })),
+                    taxAmount,
+                    roundMoney
+                )
+            };
+        });
     } catch (err) {
         throw err;
     }

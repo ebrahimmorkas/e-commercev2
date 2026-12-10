@@ -14,6 +14,7 @@ import { useAuth } from '../../auth/hooks/useAuth';
 import OrderStatusTimeline from '../components/OrderStatusTimeline';
 import OrderItems from '../components/OrderItems';
 import { formatOrderMoney, formatOrderShipping, formatOrderDate, isOrderCancellable } from '../utils/formatOrder';
+import { buildTaxRows, orderTaxEntries, hasGstSplit } from '../../../../utils/taxRows';
 import { useReviewSettings } from '../../reviews/hooks/useReviewSettings';
 import { useMyOrderReviewStatus } from '../../reviews/hooks/useMyReviewStatus';
 import ReviewFormModal from '../../reviews/components/ReviewFormModal';
@@ -242,7 +243,12 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome }) => {
             {order.totalFreeCashAmount > 0 && (
               <SummaryRow label="Free cash used" value={`- ${formatOrderMoney(order, order.totalFreeCashAmount)}`} />
             )}
-            <SummaryRow label="Tax" value={formatOrderMoney(order, order.totalTaxAmount)} />
+            {/* Indian GST: one row per CGST/SGST/IGST part instead of a single Tax row. */}
+            {hasGstSplit(orderTaxEntries(order))
+              ? buildTaxRows(orderTaxEntries(order)).map((row) => (
+                <SummaryRow key={row.key} label={row.label} value={formatOrderMoney(order, row.amount)} />
+              ))
+              : <SummaryRow label="Tax" value={formatOrderMoney(order, order.totalTaxAmount)} />}
             <SummaryRow label="Shipping" value={formatOrderShipping(order)} />
             {order.shippingPriceBreakdown?.isShippingPending && (
               <p className="text-xs text-slate-500">Shipping price will be manually calculated by admin.</p>

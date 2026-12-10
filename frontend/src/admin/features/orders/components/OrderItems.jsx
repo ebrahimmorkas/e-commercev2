@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Badge from '../../../../components/common/Badge';
 import { formatOrderMoney } from '../utils/formatOrder';
+import { buildTaxRows } from '../../../../utils/taxRows';
 
 const RETURN_EXCHANGE_LABELS = {
   REQUESTED: 'Requested',
@@ -81,9 +82,9 @@ const OrderItemRow = ({ item, order }) => (
       <p className="text-sm font-semibold text-gray-900 mt-0.5">{formatOrderMoney(order, item.lineAmount)}</p>
       {item.taxBreakdown?.length > 0 && (
         <div className="mt-1 text-[11px] text-gray-400 space-y-0.5">
-          {item.taxBreakdown.map((tax) => (
-            <p key={tax.taxId || tax.taxName}>
-              {tax.taxName}: {formatOrderMoney(order, tax.taxAmount)}
+          {buildTaxRows(item.taxBreakdown).map((row) => (
+            <p key={row.key}>
+              {row.label}: {formatOrderMoney(order, row.amount)}
             </p>
           ))}
         </div>

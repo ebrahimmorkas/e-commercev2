@@ -19,6 +19,7 @@ const invoiceService = require('./invoiceService');
 const adminPlaceOrderService = require('./adminPlaceOrderService');
 const addressService = require('./addressService');
 const currencyService = require('./currencyService');
+const taxCalculationService = require('./taxCalculationService');
 const orderStepService = require('./orderStepService');
 const common = require('../utils/common');
 const logger = require('../utils/logger');
@@ -1106,8 +1107,40 @@ const updateOrderShippingPrice = async (vendorId, adminUserId, orderId, shipping
 | The order keeps its own address snapshot, so switching to one of the
 | customer's saved addresses re-snapshots it, and a typed address lives only
 | on the order (adminEnteredAddress) - neither touches the customer's address
-| book. Shipping price and tax are NOT recalculated by an address change.
+| book. Shipping price and tax are NOT recalculated by an address change -
+| only the Indian GST split follows the new state (resplitOrderGst).
 */
+
+// The order's GST split redone for a new delivery location: CGST + SGST <->
+// IGST. Tax amounts and totals stay exactly as charged. null = nothing to
+// change (no split on the order, or the new location isn't in India - then
+// the split it was charged under is kept).
+const resplitOrderGst = async (order, location, companySettingsData) => {
+    try {
+        const hasSplit = (order.items || []).some((item) => (item.taxBreakdown || []).some((tax) => (tax.components || []).length > 0));
+        if (!hasSplit) return null;
+        const taxLocation = taxCalculationService.resolveTaxLocationContext(location, companySettingsData);
+        const gstSupply = await taxCalculationService.resolveGstSupply(taxLocation);
+        if (!gstSupply) return null;
+
+        const factor = 10 ** (typeof order.currencyDecimalPlaces === 'number' ? order.currencyDecimalPlaces : 2);
+        const roundMoney = (value) => Math.round(value * factor) / factor;
+        return order.items.map((item) => {
+            const plain = typeof item.toObject === 'function' ? item.toObject() : item;
+            return {
+                ...plain,
+                taxBreakdown: (plain.taxBreakdown || []).map((tax) => ((tax.components || []).length === 0 ? tax : {
+                    ...tax,
+                    components: taxCalculationService.redistributeComponents(
+                        taxCalculationService.gstComponentRates(tax.taxRate, gstSupply), tax.taxAmount, roundMoney
+                    )
+                }))
+            };
+        });
+    } catch (err) {
+        throw err;
+    }
+};
 const fetchUserAddressesForOrder = async (vendorId, orderId) => {
     try {
         const order = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } });
@@ -1124,7 +1157,7 @@ const fetchUserAddressesForOrder = async (vendorId, orderId) => {
     }
 };
 
-const updateOrderShippingAddress = async (vendorId, adminUserId, orderId, { addressId, addressText }) => {
+const updateOrderShippingAddress = async (vendorId, adminUserId, orderId, { addressId, addressText }, companySettingsData = null) => {
     try {
         const order = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } });
         if (!order) {
@@ -1135,6 +1168,7 @@ const updateOrderShippingAddress = async (vendorId, adminUserId, orderId, { addr
         }
 
         let changes;
+        let newTaxLocation = null;
         if (addressId) {
             if (!order.userId) {
                 return common.returnResult(false, 400, 'This order has no customer account. Enter the address instead.');
@@ -1148,16 +1182,34 @@ const updateOrderShippingAddress = async (vendorId, adminUserId, orderId, { addr
                 return common.returnResult(false, 400, snapshotResult.error);
             }
             changes = { shippingAddressId: address._id, shippingAddressSnapshot: snapshotResult.snapshot, adminEnteredAddress: null };
+            newTaxLocation = { countryId: address.country_id, stateId: address.state_id, cityId: address.city_id, zipCode: address.pincode };
         } else {
             changes = { shippingAddressId: null, shippingAddressSnapshot: null, adminEnteredAddress: addressText };
         }
 
+        // A typed address has no known state, so it is taxed at the store's
+        // location like an admin order with a typed address (newTaxLocation null).
+        const resplitItems = await resplitOrderGst(order, newTaxLocation, companySettingsData);
+        if (resplitItems) {
+            changes.items = resplitItems;
+        }
+
         const updated = await Order.findOneAndUpdate(
-            { _id: orderId, vendorId, status: { $ne: 'D' }, isFinalized: { $ne: true }, currentStepCode: { $nin: CLOSED_STEP_CODES }, cancelledAt: null },
+            {
+                _id: orderId, vendorId, status: { $ne: 'D' }, isFinalized: { $ne: true }, currentStepCode: { $nin: CLOSED_STEP_CODES }, cancelledAt: null,
+                // The items are rewritten from the copy read above - only if nobody changed the order since.
+                ...(resplitItems ? { updatedAt: order.updatedAt } : {})
+            },
             { $set: { ...changes, updatedBy: adminUserId } },
             { new: true }
         );
         if (!updated) {
+            if (resplitItems) {
+                const current = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } }).select('isFinalized currentStepCode cancelledAt').lean();
+                if (current && orderStepService.isOrderActive(current) && !current.cancelledAt) {
+                    return common.returnResult(false, 409, 'This order was changed by someone else just now. Please try again.');
+                }
+            }
             return common.returnResult(false, 400, 'This order has been finalized, cancelled or rejected and can no longer be updated.');
         }
 

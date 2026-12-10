@@ -88,6 +88,23 @@ const orderItemTaxSchema = new mongoose.Schema(
             type: Number,
             required: true,
             min: 0
+        },
+        // Indian GST split of taxAmount: CGST + SGST (or UTGST) for a delivery
+        // in the seller's own state, IGST for another state. The amounts add up
+        // to taxAmount exactly. Empty outside India, and on orders from before
+        // the split existed. See taxCalculationService.resolveGstSupply.
+        components: {
+            type: [
+                new mongoose.Schema(
+                    {
+                        label: { type: String, required: true, trim: true },
+                        rate: { type: Number, required: true, min: 0 },
+                        amount: { type: Number, required: true, min: 0 }
+                    },
+                    { _id: false }
+                )
+            ],
+            default: []
         }
     },
     { _id: false }

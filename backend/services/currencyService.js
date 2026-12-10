@@ -8,6 +8,7 @@ const websiteMasterService = require('./websiteMasterService');
 const exchangeRateService = require('./exchangeRateService');
 const internationalPrice = require('../utils/internationalPrice');
 const ipCountryService = require('./ipCountryService');
+const taxCalculationService = require('./taxCalculationService');
 
 /*
 |--------------------------------------------------------------------------
@@ -297,6 +298,12 @@ const convertLines = (lines, exchangeRate, decimalPlaces = 2) => {
             line.amount = Math.round(line.unitPrice * line.quantity * factor) / factor;
             (line.taxBreakdown || []).forEach((tax) => {
                 tax.taxAmount = convertAmount(tax.taxAmount, exchangeRate, decimalPlaces);
+                // GST components are re-shared from the converted amount so they still add up to it.
+                if (Array.isArray(tax.components) && tax.components.length > 0) {
+                    tax.components = taxCalculationService.redistributeComponents(
+                        tax.components, tax.taxAmount, (value) => Math.round(value * factor) / factor
+                    );
+                }
             });
         }
         return lines;

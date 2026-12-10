@@ -73,6 +73,15 @@ const stateMasterSchema = new mongoose.Schema(
         trim: true,
         uppercase: true,
     },
+
+    // India only: a Union Territory without its own legislature (Chandigarh,
+    // Ladakh, Lakshadweep, Andaman & Nicobar, Dadra & Nagar Haveli and Daman &
+    // Diu). An intra-state supply there is taxed CGST + UTGST instead of
+    // CGST + SGST - see taxCalculationService.resolveGstSupply.
+    is_utgst: {
+        type: Boolean,
+        default: false,
+    },
   },
   {
     timestamps: true,

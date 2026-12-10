@@ -20,6 +20,7 @@ import EditOrderForm from './EditOrderForm';
 import EditOrderItemsForm from './EditOrderItemsForm';
 import { formatOrderMoney, formatOrderShipping, canEditShipping, canEditShippingAddressFor, canEditOrderFor, formatOrderDateTime, stepBadgeVariant, isOrderLocked, isOrderClosed, orderSourceLabel, orderSourceVariant } from '../utils/formatOrder';
 import theme from '../theme/theme';
+import { buildTaxRows, orderTaxEntries, hasGstSplit } from '../../../../utils/taxRows';
 
 const SummaryRow = ({ label, value, bold = false }) => (
   <div className={`flex justify-between text-sm ${bold ? 'font-bold text-gray-900' : 'text-gray-600'}`}>
@@ -260,7 +261,12 @@ const OrderDetailModal = ({ orderId, onClose, onChanged }) => {
             {order.totalFreeCashAmount > 0 && (
               <SummaryRow label="Free cash used" value={`- ${formatOrderMoney(order, order.totalFreeCashAmount)}`} />
             )}
-            <SummaryRow label="Tax" value={formatOrderMoney(order, order.totalTaxAmount)} />
+            {/* Indian GST: one row per CGST/SGST/IGST part instead of a single Tax row. */}
+            {hasGstSplit(orderTaxEntries(order))
+              ? buildTaxRows(orderTaxEntries(order)).map((row) => (
+                <SummaryRow key={row.key} label={row.label} value={formatOrderMoney(order, row.amount)} />
+              ))
+              : <SummaryRow label="Tax" value={formatOrderMoney(order, order.totalTaxAmount)} />}
             <SummaryRow label="Shipping" value={formatOrderShipping(order)} />
             {order.shippingPriceBreakdown?.isShippingPending && (
               <p className="text-xs text-amber-600">Shipping price is not added yet - the total above excludes it.</p>
