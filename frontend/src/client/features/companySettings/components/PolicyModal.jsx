@@ -11,7 +11,7 @@ import PolicyContent from './PolicyContent';
  */
 const PolicyModal = ({ link, html, onClose }) => (
   <Modal isOpen={!!link} onClose={onClose} title={link?.label || ''} size="lg">
-    <PolicyContent html={html} />
+    <PolicyContent html={html} policyKey={link?.key} />
   </Modal>
 );
 

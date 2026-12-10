@@ -66,7 +66,17 @@ const registerSchema = Joi.object({
     businessFullName: Joi.string().trim().max(100).empty(['', null]).label('Business full name'),
     // Its format (UAE TRN / India GSTIN / other, by the vendor's store country) is
     // checked in the controller, only when the tax details are honoured for this vendor.
-    trn: Joi.string().trim().max(50).empty(['', null]).label('Tax registration number')
+    trn: Joi.string().trim().max(50).empty(['', null]).label('Tax registration number'),
+    // Terms & Conditions: required and must be an explicit true - a missing, false or
+    // string value is rejected, so it can't be skipped by calling the API directly.
+    acceptedTerms: Joi.boolean().strict().valid(true).required().label('Terms acceptance')
+        .messages({ 'any.only': 'You must accept the Terms & Conditions to create an account.', 'any.required': 'You must accept the Terms & Conditions to create an account.', 'boolean.base': 'You must accept the Terms & Conditions to create an account.' }),
+    // Optional and separate from the Terms: each channel is its own opt-in, default off.
+    marketingConsent: Joi.object({
+        email: Joi.boolean().strict(),
+        sms: Joi.boolean().strict(),
+        whatsapp: Joi.boolean().strict()
+    })
 });
 
 module.exports = {

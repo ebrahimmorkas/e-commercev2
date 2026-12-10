@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useSearchSuggestions } from '../../../features/products/hooks/useSearchSuggestions';
 import theme from './theme/theme';
-import { SearchIcon, CartIcon, UserIcon, LogoutIcon, ChevronDownIcon, OrdersIcon, LocationIcon } from './icons';
+import { SearchIcon, CartIcon, UserIcon, LogoutIcon, ChevronDownIcon, OrdersIcon, LocationIcon, ShieldIcon } from './icons';
 import { useStorefrontCompanySettings } from '../../../features/companySettings/hooks/useStorefrontCompanySettings';
 import { useCurrency } from '../../../currency/useCurrency';
 
@@ -170,7 +170,7 @@ const CartButton = ({ count = 0, onClick }) => (
   </button>
 );
 
-const ProfileMenu = ({ user, onLogout, onOrdersClick, onAddressesClick }) => {
+const ProfileMenu = ({ user, onLogout, onOrdersClick, onAddressesClick, onPrivacySettingsClick }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
 
@@ -246,6 +246,18 @@ const ProfileMenu = ({ user, onLogout, onOrdersClick, onAddressesClick }) => {
             type="button"
             onClick={() => {
               setIsOpen(false);
+              onPrivacySettingsClick?.();
+            }}
+            className={`w-full flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium transition-colors duration-150 cursor-pointer ${theme.profile.trigger}`}
+            role="menuitem"
+          >
+            <ShieldIcon className="w-4.5 h-4.5" />
+            Privacy &amp; communication
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(false);
               onLogout?.();
             }}
             className={`w-full flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium transition-colors duration-150 cursor-pointer ${theme.profile.menu.logout}`}
@@ -278,6 +290,7 @@ const ProfileMenu = ({ user, onLogout, onOrdersClick, onAddressesClick }) => {
  * @param {Function} [props.onLogout] - Called when logout is selected from the profile menu.
  * @param {Function} [props.onOrdersClick] - Called when "My Orders" is selected from the profile menu.
  * @param {Function} [props.onAddressesClick] - Called when "Addresses" is selected from the profile menu.
+ * @param {Function} [props.onPrivacySettingsClick] - Called when "Privacy & communication" is selected from the profile menu.
  * @param {string} [props.homeHref] - href for the logo link.
  */
 const Header = ({
@@ -293,6 +306,7 @@ const Header = ({
   onLogout,
   onOrdersClick,
   onAddressesClick,
+  onPrivacySettingsClick,
   homeHref = '/',
 }) => {
   const { companySettings } = useStorefrontCompanySettings();
@@ -314,7 +328,7 @@ const Header = ({
             {authLoading ? (
               <div className="w-9 h-9 rounded-full bg-slate-100 animate-pulse" aria-hidden="true" />
             ) : isAuthenticated ? (
-              <ProfileMenu user={user} onLogout={onLogout} onOrdersClick={onOrdersClick} onAddressesClick={onAddressesClick} />
+              <ProfileMenu user={user} onLogout={onLogout} onOrdersClick={onOrdersClick} onAddressesClick={onAddressesClick} onPrivacySettingsClick={onPrivacySettingsClick} />
             ) : (
               <button
                 type="button"

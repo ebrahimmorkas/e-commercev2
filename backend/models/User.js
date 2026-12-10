@@ -100,6 +100,14 @@ const userSchema = mongoose.Schema({
         trim: true,
         maxlength: 15
     },
+    // Current marketing consent per channel (opt-in: all default to false, never pre-granted).
+    // This is only a quick-lookup snapshot for sending; the source of truth and the history
+    // live in the ConsentRecord ledger (services/consentService.js updates both together).
+    marketingConsent: {
+        email: { type: Boolean, default: false },
+        sms: { type: Boolean, default: false },
+        whatsapp: { type: Boolean, default: false }
+    },
     // When the customer last signed in, signed up, or came back with a still
     // logged-in session (authService.refreshAccessToken, at most once per
     // LAST_LOGIN_TOUCH_INTERVAL_MS). null = never logged in (an account the

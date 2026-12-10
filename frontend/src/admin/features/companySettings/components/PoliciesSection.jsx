@@ -2,6 +2,7 @@ import HtmlEditor from '../../../../components/common/HtmlEditor';
 import Dropdown from '../../../../components/common/DropDown';
 import InputField from '../../../../components/common/InputField';
 import theme from '../theme/theme';
+import { MANDATORY_PRIVACY_NOTICE_HTML } from '../../../../utils/mandatoryPrivacyNotice';
 
 const POLICY_DISPLAY_MODE_OPTIONS = [
   { value: 'PAGE', label: 'Dedicated page (e.g. /privacy-policy)' },
@@ -33,8 +34,15 @@ const PoliciesSection = ({ draft, onChange }) => {
         helperText="Applies to every policy link and About Us in the storefront footer."
       />
 
+      <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+        <p className={`text-xs font-semibold ${theme.text.heading}`}>Always included at the top of your Privacy Policy (cannot be edited or removed)</p>
+        <div
+          className="mt-2 text-sm text-gray-700 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mb-2 [&_p]:mb-2 [&_p]:leading-relaxed"
+          dangerouslySetInnerHTML={{ __html: MANDATORY_PRIVACY_NOTICE_HTML }}
+        />
+      </div>
       <HtmlEditor
-        label="Privacy Policy"
+        label="Your Privacy Policy (shown after the text above)"
         name="privacyPolicy"
         rows={6}
         value={draft.privacyPolicy}
