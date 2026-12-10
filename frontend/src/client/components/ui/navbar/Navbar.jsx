@@ -122,21 +122,15 @@ const displayName = (name = '') => {
     );
 };
 
-// Category image, or a soft amber tile with the first letter when none is uploaded.
-const CategoryThumb = ({ category, className }) => {
-  const url = category.image?.url;
-  const name = displayName(category.categoryName);
-  return url ? (
-    <img src={url} alt="" loading="lazy" className={`${className} object-cover bg-slate-50`} />
-  ) : (
-    <span
-      className={`${className} flex items-center justify-center bg-amber-50 text-amber-700 font-semibold`}
-      aria-hidden="true"
-    >
-      {name.trim().charAt(0).toUpperCase()}
-    </span>
-  );
-};
+// Soft amber tile with the category's first letter (images are intentionally not shown here).
+const CategoryThumb = ({ category, className }) => (
+  <span
+    className={`${className} flex items-center justify-center bg-amber-50 text-amber-700 font-semibold`}
+    aria-hidden="true"
+  >
+    {displayName(category.categoryName).trim().charAt(0).toUpperCase()}
+  </span>
+);
 
 const CategoryMegaPanelSkeleton = () => (
   <div className="flex h-[26rem] animate-pulse" aria-hidden="true">
