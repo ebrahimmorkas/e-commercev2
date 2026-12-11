@@ -7,4 +7,9 @@ const updateMarketingConsentSchema = Joi.object({
     whatsapp: Joi.boolean().strict()
 }).min(1);
 
-module.exports = { updateMarketingConsentSchema };
+// The token from a marketing email's unsubscribe link (encoded user id + signature).
+const unsubscribeSchema = Joi.object({
+    token: Joi.string().trim().max(200).pattern(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/).required().label('Unsubscribe link')
+});
+
+module.exports = { updateMarketingConsentSchema, unsubscribeSchema };

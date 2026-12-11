@@ -3,6 +3,7 @@ const User = require('../models/User');
 const ConsentRecord = require('../models/ConsentRecord');
 const common = require('../utils/common');
 const { CONSENT_TYPES, MARKETING_CHANNELS, CONSENT_ACTIONS, CONSENT_SOURCES } = require('../constants/consentConstants');
+const marketingEmailConsentService = require('./marketingEmailConsentService');
 
 /**
  * Consent records (see models/ConsentRecord.js). Terms acceptance, the Privacy
@@ -90,7 +91,8 @@ const getMyConsents = async (vendorId, userId, settings) => {
 
 // Grants or withdraws marketing consent per channel. Only channels whose value
 // actually changes get a new ledger row (a repeated save writes nothing).
-const updateMarketingConsent = async (vendorId, userId, changes, ctx) => {
+// source: where the change was made (CONSENT_SOURCES), for the ledger.
+const updateMarketingConsent = async (vendorId, userId, changes, ctx, source = CONSENT_SOURCES.ACCOUNT_SETTINGS) => {
     try {
         const user = await User.findOne({ _id: userId, vendorId, status: { $ne: 'D' } }).select('marketingConsent');
         if (!user) return common.returnResult(false, 404, 'User not found');
@@ -104,7 +106,7 @@ const updateMarketingConsent = async (vendorId, userId, changes, ctx) => {
             rows.push(buildRow({
                 vendorId, userId, consentType,
                 action: changes[channel] ? CONSENT_ACTIONS.GRANTED : CONSENT_ACTIONS.WITHDRAWN,
-                source: CONSENT_SOURCES.ACCOUNT_SETTINGS, ctx
+                source, ctx
             }));
         });
 
@@ -114,6 +116,25 @@ const updateMarketingConsent = async (vendorId, userId, changes, ctx) => {
             await User.updateOne({ _id: userId, vendorId }, { $set: { marketingConsent: next } });
         }
         return common.returnResult(true, 200, rows.length ? 'Preferences saved' : 'No changes to save', { marketing: next });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// The unsubscribe link in a marketing email: withdraws email marketing consent for
+// the customer the token was made for. No login needed - the token is the proof.
+// Unsubscribing twice is fine (the second time changes nothing).
+const unsubscribeEmailByToken = async (vendorId, token, ctx) => {
+    try {
+        const userId = marketingEmailConsentService.verifyUnsubscribeToken(vendorId, token);
+        if (!userId) {
+            return common.returnResult(false, 400, 'This unsubscribe link is not valid. You can change your email preferences in your account instead.');
+        }
+        const result = await updateMarketingConsent(vendorId, userId, { email: false }, ctx, CONSENT_SOURCES.EMAIL_UNSUBSCRIBE);
+        if (!result.isSuccess) {
+            return common.returnResult(false, 400, 'This unsubscribe link is not valid. You can change your email preferences in your account instead.');
+        }
+        return common.returnResult(true, 200, 'You have been unsubscribed from marketing emails.');
     } catch (err) {
         throw err;
     }
@@ -134,6 +155,7 @@ const getMyConsentHistory = async (vendorId, userId) => {
 };
 
 module.exports = {
+    unsubscribeEmailByToken,
     computePolicyVersion,
     getPolicyVersions,
     recordRegistrationConsents,

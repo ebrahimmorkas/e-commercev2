@@ -4,7 +4,8 @@ const FreeCash = require('../models/FreeCash');
 const emailService = require('./emailService');
 const emailTemplateMasterService = require('./emailTemplateMasterService');
 const currencyService = require('./currencyService');
-const { EMAIL_MODULES, PROMOTION_EMAIL_FLAGS } = require('../constants/emailModuleConstants');
+const { EMAIL_MODULES, PROMOTION_EMAIL_FLAGS, MARKETING_EMAIL_MODULES } = require('../constants/emailModuleConstants');
+const marketingEmailConsentService = require('./marketingEmailConsentService');
 const logger = require('../utils/logger');
 const { isValidTimezone, toDateKey } = require('../utils/discountSchedule');
 
@@ -256,13 +257,15 @@ const resolveFreeCashRecipients = (freeCash, companySettingsData) => {
 // template. buildTokens(customer, money) returns the module's variables for
 // one customer (customerName is added here). moneyFormatter, when given,
 // is used for every customer instead of their own currency.
-// Returns { sent, skipped, stoppedReason }.
+// A marketing module (MARKETING_EMAIL_MODULES) goes only to customers who agreed
+// to marketing email, each with an unsubscribe link; optedOut counts the rest.
+// Returns { sent, skipped, optedOut, stoppedReason }.
 const sendToCustomers = async ({
     vendorId, module, recipients, buildTokens, moneyFormatter = null,
     companyMasterData, websiteMasterData, companySettingsData, userId = null
 }) => {
     try {
-        const outcome = { sent: 0, skipped: 0, stoppedReason: null };
+        const outcome = { sent: 0, skipped: 0, optedOut: 0, stoppedReason: null };
         const flag = PROMOTION_EMAIL_FLAGS[module];
         if (!isFlagOn(flag, websiteMasterData, companyMasterData)) {
             logger.logInfo(0, 1, 'Email switched off for this vendor - skipping notification', { vendorId, module, featureFlag: flag });
@@ -291,6 +294,15 @@ const sendToCustomers = async ({
         const filter = { vendorId, role: 'user', status: 'A', email: { $nin: [null, ''] } };
         if (recipients !== 'ALL') filter._id = { $in: recipients };
 
+        const isMarketing = MARKETING_EMAIL_MODULES.has(module);
+        let unsubscribeUrl = null;
+        if (isMarketing) {
+            const everyone = await User.countDocuments(filter);
+            Object.assign(filter, marketingEmailConsentService.MARKETING_EMAIL_FILTER);
+            outcome.optedOut = everyone - await User.countDocuments(filter);
+            unsubscribeUrl = await marketingEmailConsentService.makeUnsubscribeUrlBuilder(vendorId);
+        }
+
         const moneyCache = new Map();
         const cursor = User.find(filter).select('name email country').lean().cursor();
         for (let customer = await cursor.next(); customer; customer = await cursor.next()) {
@@ -308,6 +320,7 @@ const sendToCustomers = async ({
                 subject: stripImageTokens(emailService.renderTemplateString(template.subject, tokens)),
                 html: extras.renderImages(emailService.renderTemplateString(template.htmlBody, tokens)),
                 text: template.textBody ? stripImageTokens(emailService.renderTemplateString(template.textBody, tokens)) : undefined,
+                unsubscribe: isMarketing ? { url: unsubscribeUrl(customer._id), storeName: companySettingsData?.companyName } : null,
                 attachments: extras.attachments,
                 images: extras.images,
                 userId,
@@ -546,5 +559,6 @@ module.exports = {
     notifyFreeCashOrderEvent,
     sendFreeCashExpiringSoonForGrants,
     sendFreeCashExpiringSoonToAll,
-    isUserTargetedFreeCash
+    isUserTargetedFreeCash,
+    sendToCustomers
 };

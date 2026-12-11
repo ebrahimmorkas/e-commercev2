@@ -7,6 +7,7 @@ import Button from '../../../../components/common/Buttons';
 import Modal from '../../../../components/common/Modal';
 import RecipientsSection from './RecipientsSection';
 import EmailFilesSection from './EmailFilesSection';
+import EmailPurposeSection from './EmailPurposeSection';
 import { emptyCompose, validateCompose, buildSendPayload, describeRecipients } from '../utils/sendEmailForm';
 import theme from '../theme/theme';
 
@@ -66,6 +67,8 @@ const ComposeEmailForm = ({ options, onSend, sending, initialCustomers = null })
   return (
     <div className="space-y-5">
       <RecipientsSection compose={compose} onChange={patch} options={options} />
+
+      <EmailPurposeSection isPromotional={compose.isPromotional} onChange={(isPromotional) => patch({ isPromotional })} />
 
       <div className="border border-gray-200 rounded-lg p-4 space-y-4">
         <h3 className={`text-sm font-semibold ${theme.text.heading}`}>Message</h3>

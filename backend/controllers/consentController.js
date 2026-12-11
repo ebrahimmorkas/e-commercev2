@@ -26,6 +26,17 @@ const updateMarketingConsent = async (req, res) => {
     }
 };
 
+const unsubscribeEmail = async (req, res) => {
+    try {
+        const result = await consentService.unsubscribeEmailByToken(req.vendorId, req.body.token, requestContext(req));
+        if (!result.isSuccess) return sendError(res, result.statusCode, result.message);
+        return sendSuccess(res, result.statusCode, result.message);
+    } catch (err) {
+        logException('Error while unsubscribing from marketing emails', err);
+        return sendError(res, 500, 'Could not unsubscribe you right now. Please try again.');
+    }
+};
+
 const getMyConsentHistory = async (req, res) => {
     try {
         const result = await consentService.getMyConsentHistory(req.vendorId, req.user._id);
@@ -37,4 +48,4 @@ const getMyConsentHistory = async (req, res) => {
     }
 };
 
-module.exports = { getMyConsents, updateMarketingConsent, getMyConsentHistory };
+module.exports = { getMyConsents, updateMarketingConsent, unsubscribeEmail, getMyConsentHistory };

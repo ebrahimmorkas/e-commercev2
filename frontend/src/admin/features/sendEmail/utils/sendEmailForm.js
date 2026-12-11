@@ -8,6 +8,9 @@ const IMAGE_TOKEN = /\{\{\s*image:([a-z0-9_-]+)\s*\}\}/gi;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const emptyCompose = () => ({
+  // Promotional = marketing: only customers who agreed to marketing emails get it, with an
+  // unsubscribe link. false = a service message about an order or account, sent to everyone picked.
+  isPromotional: true,
   allCustomers: false,
   customers: [], // [{ _id, name, email }]
   groupIds: [],
@@ -105,6 +108,7 @@ export const buildSendPayload = (compose, options) => {
     customerIds: compose.allCustomers ? [] : compose.customers.map((c) => c._id),
     groupIds: compose.allCustomers ? [] : compose.groupIds,
     externalEmails: toEmailList(compose.externalText),
+    isPromotional: compose.isPromotional,
   };
   if (access.isCcAndBccOn) {
     fields.includeCompanyCcList = compose.includeCompanyCcList;

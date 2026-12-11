@@ -17,6 +17,7 @@ import OrdersPage from './features/orders/pages/OrdersPage';
 import OrderDetailPage from './features/orders/pages/OrderDetailPage';
 import AddressesPage from './features/address/pages/AddressesPage';
 import PrivacySettingsPage from './features/consent/pages/PrivacySettingsPage';
+import UnsubscribePage from './features/consent/pages/UnsubscribePage';
 import { useToast } from '../components/common/Toast';
 import EmptyState from '../components/common/EmptyState/EmptyState';
 import NotFoundPage from './components/errors/NotFoundPage';
@@ -78,6 +79,8 @@ const parseRoute = () => {
   if (path === '/orders') return { type: 'orders' };
   if (path === '/addresses') return { type: 'addresses' };
   if (path === '/privacy-settings') return { type: 'privacy-settings' };
+  // From the link in a marketing email - works signed in or not.
+  if (path === '/unsubscribe') return { type: 'unsubscribe', token: (new URLSearchParams(window.location.search).get('token') || '').trim() };
   if (path === '/blog' || path === '/blog/') return { type: 'blog' };
   const blogSlug = path.match(BLOG_POST_PATH_RE)?.[1];
   if (blogSlug) return { type: 'blog-post', slug: blogSlug };
@@ -468,6 +471,9 @@ const ClientApp = () => {
         {route.type === 'orders' && isAuthenticated && <OrdersPage onBack={goHome} onOpenOrder={openOrderDetail} />}
         {route.type === 'addresses' && isAuthenticated && <AddressesPage onBack={goHome} />}
         {route.type === 'privacy-settings' && isAuthenticated && <PrivacySettingsPage onBack={goHome} />}
+        {route.type === 'unsubscribe' && (
+          <UnsubscribePage token={route.token} onGoHome={goHome} onOpenPreferences={isAuthenticated ? openPrivacySettings : undefined} />
+        )}
         {route.type === 'order-detail' && isAuthenticated && (
           <OrderDetailPage orderId={route.id} onBack={openOrders} onGoHome={goHome} />
         )}
