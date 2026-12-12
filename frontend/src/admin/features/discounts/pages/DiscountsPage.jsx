@@ -350,7 +350,7 @@ const DiscountsPage = () => {
                     <Badge variant={theme.badge.default} size="sm">{valueLabel(discount, formatMoney)}</Badge>
                     <Badge variant="gray" size="sm">{flowLabel(discount)}</Badge>
                   </div>
-                  <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100">
+                  <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-gray-100 *:flex-1">
                     <Button variant={theme.button.secondary} size="sm" leftIcon={<PencilIcon />} onClick={() => openEdit(discount)} fullWidth>
                       Edit
                     </Button>

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import theme from './theme/theme';
 import { LogoutIcon } from '../header/icons';
-import { ChevronDownIcon, MenuIcon, CloseIcon, HomeIcon, ShopIcon, TagIcon, BookIcon, PenIcon } from './icons';
+import { ChevronDownIcon, AnimatedMenuIcon, CloseIcon, HomeIcon, ShopIcon, TagIcon, BookIcon, PenIcon } from './icons';
 import { useStorefrontCategories } from '../../../features/categories/hooks/useStorefrontCategories';
 import { useStorefrontBrands } from '../../../features/brands/hooks/useStorefrontBrands';
 import { useStorefrontCompanySettings } from '../../../features/companySettings/hooks/useStorefrontCompanySettings';
+import { InstagramIcon, FacebookIcon, WhatsappIcon, PhoneIcon } from '../footer/icons';
 import { catalogueDownloadUrl, downloadCatalogue } from '../../../features/companySettings/api/companySettingsApi';
 import { useToast } from '../../../../components/common/Toast';
 
@@ -404,7 +405,6 @@ const BrandsPanel = ({ brands = [], loading, compact = false }) => {
                 {brand.brandName.trim().charAt(0).toUpperCase()}
               </span>
               <span className="flex-1 min-w-0 truncate text-sm font-medium text-slate-700">{brand.brandName}</span>
-              <ChevronDownIcon className="w-3.5 h-3.5 shrink-0 -rotate-90 text-slate-300" />
             </a>
           </li>
         ))}
@@ -506,6 +506,11 @@ const DESKTOP_PANELS = { ...PANELS, category: CategoryMegaPanel };
 // Main mobile drawer rows: an icon tile, the label, then an arrow where it opens something.
 const DRAWER_ROW =
   'flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] font-medium text-slate-800 transition-colors duration-150 hover:bg-amber-50 active:bg-amber-100';
+const DRAWER_SOCIAL = {
+  whatsapp: { label: 'Chat on WhatsApp', Icon: WhatsappIcon, color: 'bg-[#25D366]' },
+  instagram: { label: 'Open Instagram', Icon: InstagramIcon, color: 'bg-gradient-to-tr from-[#f58529] via-[#dd2a7b] to-[#8134af]' },
+  facebook: { label: 'Open Facebook', Icon: FacebookIcon, color: 'bg-[#1877F2]' },
+};
 const DRAWER_ICONS = { category: ShopIcon, brands: TagIcon, catalogue: BookIcon };
 const DrawerIcon = ({ icon: Icon, active = false }) => (
   <span
@@ -555,6 +560,8 @@ const Navbar = ({
   const navItems = catalogues.length > 0 ? [...NAV_ITEMS, CATALOGUE_NAV_ITEM] : NAV_ITEMS;
   // The server only sets this when the blog is on at every level AND a post is published.
   const hasBlog = companySettings?.blogAvailable === true;
+  const socialLinks = (companySettings?.floatingSocial || []).filter((i) => DRAWER_SOCIAL[i.type] && i.url);
+  const phone = companySettings?.contactPhoneNumber;
   const blogLabel = companySettings?.blogNavLabel || 'Blog';
   // A real link (works in a new tab); a plain click opens it in-app.
   const handleBlogClick = (event) => {
@@ -587,6 +594,7 @@ const Navbar = ({
   const closeTimer = useRef(null);
 
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const stagger = isMobileOpen ? 'drawer-item' : 'opacity-0';
   const [mobileExpandedKey, setMobileExpandedKey] = useState(null);
   // null = the main drawer list; an array = the Shop drill-down (ids walked so far).
   const [mobileShopPath, setMobileShopPath] = useState(null);
@@ -626,10 +634,13 @@ const Navbar = ({
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    // Lets page-level floating buttons (FloatingSocial) hide while the drawer is open.
+    document.body.dataset.menuOpen = 'true';
 
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
+      delete document.body.dataset.menuOpen;
     };
   }, [isMobileOpen]);
 
@@ -675,12 +686,12 @@ const Navbar = ({
           <button
             type="button"
             onClick={() => setIsMobileOpen(true)}
-            className={`inline-flex items-center gap-1.5 text-sm font-medium cursor-pointer ${theme.bar.text} ${theme.bar.hover}`}
+            className={`inline-flex items-center justify-center p-1.5 -mr-1.5 rounded-full text-sm font-medium cursor-pointer transition-all duration-200 active:scale-90 ${isMobileOpen ? 'bg-amber-100 rotate-90' : ''} ${theme.bar.text} ${theme.bar.hover}`}
             aria-label="Open menu"
             aria-haspopup="true"
             aria-expanded={isMobileOpen}
           >
-            <MenuIcon className="w-5 h-5" />
+            <AnimatedMenuIcon open={isMobileOpen} className="w-5 h-5" />
           </button>
         </div>
 
@@ -762,7 +773,13 @@ const Navbar = ({
                 </div>
               </div>
             ) : (
-              <span className={`text-sm font-bold tracking-wide uppercase ${theme.drawer.title}`}>Menu</span>
+              <div className="flex items-center gap-2.5 min-w-0">
+                {companySettings?.companyLogo?.url ? (
+                  <img src={companySettings.companyLogo.url} alt={companySettings.companyName || 'Store'} className="h-9 w-auto max-w-40 object-contain" />
+                ) : (
+                  <span className={`text-sm font-bold tracking-wide uppercase ${theme.drawer.title}`}>{companySettings?.companyName || 'Menu'}</span>
+                )}
+              </div>
             )}
             <button
               type="button"
@@ -773,6 +790,7 @@ const Navbar = ({
               <CloseIcon className="w-5 h-5" />
             </button>
           </div>
+          <div className="h-0.5 shrink-0 bg-gradient-to-r from-amber-500 via-amber-300 to-transparent" aria-hidden="true" />
 
           {mobileShopPath ? (
             <MobileCategoryDrill
@@ -785,16 +803,16 @@ const Navbar = ({
           <>
           {/* Logged-in users see their info in the top bar; logged-out ones get a Login button. */}
           <div className="p-3 space-y-1">
-            <a href="/" onClick={closeMobile} className={DRAWER_ROW}>
+            <a href="/" onClick={closeMobile} className={`${DRAWER_ROW} ${stagger}`} style={{ '--i': 0 }}>
               <DrawerIcon icon={HomeIcon} />
               <span className="flex-1">Home</span>
             </a>
 
-            {navItems.filter((item) => PANELS[item.key]).map((item) => {
+            {navItems.filter((item) => PANELS[item.key]).map((item, itemIndex) => {
               const Icon = DRAWER_ICONS[item.key] || ShopIcon;
               if (item.key === 'category') {
                 return (
-                  <button key={item.key} type="button" onClick={() => setMobileShopPath([])} className={`${DRAWER_ROW} w-full text-left cursor-pointer`}>
+                  <button key={item.key} type="button" onClick={() => setMobileShopPath([])} className={`${DRAWER_ROW} ${stagger} w-full text-left cursor-pointer`} style={{ '--i': itemIndex + 1 }}>
                     <DrawerIcon icon={Icon} />
                     <span className="flex-1">{item.label}</span>
                     <ChevronDownIcon className="w-4 h-4 shrink-0 -rotate-90 text-slate-400" />
@@ -804,7 +822,7 @@ const Navbar = ({
               const isExpanded = mobileExpandedKey === item.key;
               const Content = PANELS[item.key];
               return (
-                <div key={item.key}>
+                <div key={item.key} className={stagger} style={{ '--i': itemIndex + 1 }}>
                   <button
                     type="button"
                     onClick={() => setMobileExpandedKey(isExpanded ? null : item.key)}
@@ -830,7 +848,8 @@ const Navbar = ({
               <a
                 href="/blog"
                 onClick={(event) => { closeMobile(); handleBlogClick(event); }}
-                className={DRAWER_ROW}
+                className={`${DRAWER_ROW} ${stagger}`}
+                style={{ '--i': navItems.length + 1 }}
               >
                 <DrawerIcon icon={PenIcon} />
                 <span className="flex-1">{blogLabel}</span>
@@ -838,8 +857,29 @@ const Navbar = ({
             )}
           </div>
 
+          {(socialLinks.length > 0 || phone) && (
+            <div className={`mt-auto px-4 pt-4 pb-3 border-t border-slate-100 ${stagger}`} style={{ '--i': navItems.length + 2 }}>
+              <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Get in touch</p>
+              <div className="flex items-center gap-2.5">
+                {phone && (
+                  <a href={`tel:${phone}`} aria-label="Call us" className="h-10 w-10 flex items-center justify-center rounded-full bg-slate-900 text-white shadow-sm active:scale-95 transition-transform">
+                    <PhoneIcon className="w-[18px] h-[18px]" />
+                  </a>
+                )}
+                {socialLinks.map(({ type, url }) => {
+                  const { label, Icon, color } = DRAWER_SOCIAL[type];
+                  return (
+                    <a key={type} href={url} target="_blank" rel="noopener noreferrer" aria-label={label} className={`h-10 w-10 flex items-center justify-center rounded-full text-white shadow-sm active:scale-95 transition-transform ${color}`}>
+                      <Icon className="w-5 h-5" strokeWidth={1.9} />
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {isAuthenticated && (
-            <div className="mt-auto p-3 space-y-1 border-t border-slate-100">
+            <div className={`${socialLinks.length > 0 || phone ? '' : 'mt-auto'} p-3 space-y-1 border-t border-slate-100`}>
               <button
                 type="button"
                 onClick={runAndClose(onLogout)}

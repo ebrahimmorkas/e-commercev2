@@ -621,7 +621,7 @@ const ProductsPage = () => {
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100">
+                  <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-gray-100 *:flex-1">
                     <Button variant={theme.button.secondary} size="sm" leftIcon={<PencilIcon />} onClick={() => openEdit(product)} fullWidth>
                       Edit
                     </Button>

@@ -76,12 +76,12 @@ const Card = ({
       )}
 
       {hasHeader && (
-        <div className={`flex items-start justify-between gap-4 ${paddingClasses[padding]} ${padding !== 'none' ? 'pb-0' : ''}`}>
-          <div className="min-w-0">
+        <div className={`flex flex-wrap items-start justify-between gap-4 ${paddingClasses[padding]} ${padding !== 'none' ? 'pb-0' : ''}`}>
+          <div className="flex-1 min-w-40">
             {title && <h3 className="text-lg font-semibold text-gray-900 truncate">{title}</h3>}
-            {subtitle && <p className="text-sm text-gray-500 truncate">{subtitle}</p>}
+            {subtitle && <p className="text-sm text-gray-500 sm:truncate">{subtitle}</p>}
           </div>
-          {headerActions && <div className="flex-shrink-0">{headerActions}</div>}
+          {headerActions && <div className="max-w-full">{headerActions}</div>}
         </div>
       )}
 

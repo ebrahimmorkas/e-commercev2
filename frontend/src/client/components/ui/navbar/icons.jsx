@@ -25,6 +25,18 @@ export const MenuIcon = (props) => (
   </svg>
 );
 
+// Hamburger whose three bars morph into an X (and back) when `open` flips.
+export const AnimatedMenuIcon = ({ open = false, ...props }) => {
+  const bar = 'origin-center transition-all duration-300 ease-out';
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 6h16" className={bar} style={{ transformBox: 'fill-box', transform: open ? 'translateY(6px) rotate(45deg)' : 'none' }} />
+      <path d="M4 12h16" className={bar} style={{ transformBox: 'fill-box', opacity: open ? 0 : 1, transform: open ? 'scaleX(0)' : 'none' }} />
+      <path d="M4 18h16" className={bar} style={{ transformBox: 'fill-box', transform: open ? 'translateY(-6px) rotate(-45deg)' : 'none' }} />
+    </svg>
+  );
+};
+
 export const CloseIcon = (props) => (
   <svg {...base} {...props}>
     <path d="M6 18L18 6M6 6l12 12" />

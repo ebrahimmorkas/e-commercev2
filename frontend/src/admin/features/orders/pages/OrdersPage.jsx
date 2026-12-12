@@ -118,7 +118,12 @@ const OrdersPage = () => {
       {
         key: 'source',
         label: 'Source',
-        render: (row) => <Badge variant={orderSourceVariant(row)}>{orderSourceLabel(row)}</Badge>,
+        // Short labels keep the column narrow - the Customer column already names walk-ins.
+        render: (row) => (
+          <Badge variant={orderSourceVariant(row)} className="whitespace-nowrap">
+            {row.isWalkInCustomer ? 'Walk-in' : row.isPlacedByAdmin ? 'Admin' : 'Online'}
+          </Badge>
+        ),
       },
       { key: 'orderPlacedAt', label: 'Placed On', sortable: true, render: (row) => formatOrderDateTime(row.orderPlacedAt) },
       {
@@ -139,17 +144,31 @@ const OrdersPage = () => {
         align: 'center',
         render: (row) => row.payment?.status || 'PENDING',
       },
+      {
+        key: 'view',
+        label: 'View',
+        align: 'center',
+        headerClassName: 'px-2! w-px',
+        className: 'px-2! w-px',
+        render: (row) => (
+          <button
+            type="button"
+            onClick={() => setSelectedOrderId(row._id)}
+            className="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white p-1.5 text-gray-700 hover:bg-gray-50 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 md:px-2.5 md:text-sm md:font-medium"
+            aria-label={`View order ${row.orderNumber || ''}`}
+            title="View order"
+          >
+            <svg className="w-4 h-4 md:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+            </svg>
+            <span className="hidden md:inline">View</span>
+          </button>
+        ),
+      },
     ],
     []
   );
-
-  const actions = [
-    {
-      label: 'View',
-      variant: theme.button.secondary,
-      onClick: (row) => setSelectedOrderId(row._id),
-    },
-  ];
 
   return (
     <div className="max-w-8xl mx-auto p-6">
@@ -157,7 +176,7 @@ const OrdersPage = () => {
         title={<span className="font-bold">Orders</span>}
         subtitle="View and manage every order placed on your storefront"
         headerActions={
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <LiveIndicator />
             {showRefresh && (
               <Button variant={theme.button.secondary} onClick={handleRefresh}>
@@ -207,7 +226,6 @@ const OrdersPage = () => {
           columns={columns}
           data={filteredOrders}
           keyField="_id"
-          actions={actions}
           loading={loading}
           pageSize={15}
           resetPageOn={`${searchTerm}|${statusFilter}`}

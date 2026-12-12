@@ -1,9 +1,37 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useSearchSuggestions } from '../../../features/products/hooks/useSearchSuggestions';
 import theme from './theme/theme';
 import { SearchIcon, CartIcon, UserIcon, LogoutIcon, ChevronDownIcon, OrdersIcon, LocationIcon, ShieldIcon } from './icons';
 import { useStorefrontCompanySettings } from '../../../features/companySettings/hooks/useStorefrontCompanySettings';
 import { useCurrency } from '../../../currency/useCurrency';
+import { useStorefrontCategories } from '../../../features/categories/hooks/useStorefrontCategories';
+import { useStorefrontBrands } from '../../../features/brands/hooks/useStorefrontBrands';
+import { useTypewriterPlaceholder } from './useTypewriterPlaceholder';
+
+const SEARCH_FALLBACK = 'Search for products...';
+const MAX_HINTS = 14;
+
+// Interleave brand and category names (deduped, capped) so the hint rotates between both.
+const buildHints = (brands, categoryTree) => {
+  const names = [];
+  const walk = (nodes) => nodes.forEach((n) => {
+    names.push(n.categoryName);
+    if (n.children?.length) walk(n.children);
+  });
+  walk(categoryTree);
+  const cats = names;
+  const bs = brands.map((b) => b.brandName);
+  const out = [];
+  for (let i = 0; i < Math.max(cats.length, bs.length) && out.length < MAX_HINTS; i += 1) {
+    if (bs[i]) out.push(bs[i]);
+    if (cats[i]) out.push(cats[i]);
+  }
+  const seen = new Set();
+  return out
+    .map((n) => String(n || '').trim())
+    .filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()))
+    .slice(0, MAX_HINTS);
+};
 
 // Suggestion prices arrive in the store currency; formatMoney converts and labels them.
 const formatSuggestionPrice = (product, formatMoney) => {
@@ -19,13 +47,14 @@ const getInitials = (label) => {
   return initials.toUpperCase();
 };
 
-const SearchBar = ({ onSearch, onProductSelect, onPanelOpenChange, className = '' }) => {
+const SearchBar = ({ hints = [], onSearch, onProductSelect, onPanelOpenChange, className = '' }) => {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
   const wrapperRef = useRef(null);
   const { suggestions, loading, query: trimmed } = useSearchSuggestions(query);
   const { formatMoney } = useCurrency();
+  const placeholder = useTypewriterPlaceholder(hints, SEARCH_FALLBACK, query.length > 0);
 
   // Close when clicking anywhere outside the search box.
   useEffect(() => {
@@ -92,7 +121,7 @@ const SearchBar = ({ onSearch, onProductSelect, onPanelOpenChange, className = '
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder="Search for products..."
+          placeholder={placeholder}
           role="combobox"
           aria-expanded={showPanel}
           aria-controls={listId}
@@ -312,6 +341,9 @@ const Header = ({
   const { companySettings } = useStorefrontCompanySettings();
   const logoSrc = companySettings?.companyLogo?.url;
   const logoAlt = companySettings?.companyName ;
+  const { categoryTree } = useStorefrontCategories();
+  const { brands } = useStorefrontBrands();
+  const hints = useMemo(() => buildHints(brands, categoryTree), [brands, categoryTree]);
 
   return (
     <header className={`sticky top-0 z-40 border-b ${theme.header.background} ${theme.header.border} ${theme.header.shadow}`}>
@@ -321,7 +353,7 @@ const Header = ({
             {logoSrc && <img src={logoSrc} alt={logoAlt} className={theme.logo.className} />}
           </a>
 
-          <SearchBar onSearch={onSearch} onProductSelect={onProductSelect} onPanelOpenChange={onSearchPanelChange} className="hidden sm:block flex-1" />
+          <SearchBar hints={hints} onSearch={onSearch} onProductSelect={onProductSelect} onPanelOpenChange={onSearchPanelChange} className="hidden sm:block flex-1" />
 
           <div className="flex items-center gap-2 ml-auto sm:ml-0">
             <CartButton count={cartCount} onClick={onCartClick} />
@@ -342,7 +374,7 @@ const Header = ({
           </div>
         </div>
 
-        <SearchBar onSearch={onSearch} onProductSelect={onProductSelect} onPanelOpenChange={onSearchPanelChange} className="block sm:hidden mt-3" />
+        <SearchBar hints={hints} onSearch={onSearch} onProductSelect={onProductSelect} onPanelOpenChange={onSearchPanelChange} className="block sm:hidden mt-3" />
       </div>
     </header>
   );

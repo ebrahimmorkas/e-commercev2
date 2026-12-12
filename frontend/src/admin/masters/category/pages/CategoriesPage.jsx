@@ -263,7 +263,7 @@ const CategoriesPage = () => {
         title={<span className="font-bold">Categories</span>}
         subtitle="Organize your storefront's product categories and sub-categories"
         headerActions={
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Button variant={theme.button.secondary} leftIcon={<UploadIcon />} onClick={() => setBulkUploadOpen(true)}>
               Bulk Upload
             </Button>

@@ -564,7 +564,7 @@ const CustomersPage = ({ onAddUser, onSendEmail }) => {
                       <LastLogin value={customer.lastLoginAt} />
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100">
+                  <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-gray-100 [&>*:last-child:nth-child(odd)]:col-span-2">
                     <Button variant={theme.button.secondary} size="sm" leftIcon={<PencilIcon />} onClick={() => openEdit(customer)} fullWidth>
                       Edit
                     </Button>

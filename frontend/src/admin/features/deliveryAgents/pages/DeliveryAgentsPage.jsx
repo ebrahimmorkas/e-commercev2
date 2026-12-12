@@ -220,7 +220,7 @@ const DeliveryAgentsPage = () => {
                     <p className={`text-xs truncate ${theme.text.muted}`}>{agent.email}</p>
                     <p className={`text-xs ${theme.text.muted}`}>Orders to deliver: {agent.openOrderCount}</p>
                   </div>
-                  <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100">
+                  <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-gray-100 *:flex-1">
                     <Button variant={theme.button.secondary} size="sm" leftIcon={<PencilIcon />} onClick={() => openEdit(agent)} fullWidth>
                       Edit
                     </Button>
