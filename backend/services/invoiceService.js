@@ -392,9 +392,17 @@ const resolveLineImageUrls = async (invoice) => {
 const renderPdf = async (invoice, options = {}) =>
     invoicePdfService.renderInvoicePdf(invoice, { ...options, lineImageUrls: await resolveLineImageUrls(invoice) });
 
+// A customer gets the invoice only once the order's payment is complete (a
+// refunded order was paid, so it keeps it). The admin is not restricted.
+const isInvoiceReleasedToCustomer = (order) => ['PAID', 'REFUNDED'].includes(order?.payment?.status);
+
 const emailInvoiceToCustomer = async (order, invoice, { companySettingsData, companyMasterData, websiteMasterData }) => {
     try {
         if (companySettingsData?.emailInvoiceOnOrderPlaced !== true) return null;
+        if (!isInvoiceReleasedToCustomer(order)) {
+            logger.logInfo(0, 1, 'Invoice email skipped - the payment is not complete', { orderId: order._id });
+            return null;
+        }
 
         const user = order.isWalkInCustomer || !order.userId ? null : await User.findById(order.userId).select('email').lean();
         const to = order.isWalkInCustomer ? order.walkInCustomer?.email : user?.email;
@@ -588,6 +596,11 @@ const getInvoicePdfForOrder = async (vendorId, orderId, userId, context, { docum
         const order = await Order.findOne(orderFilter);
         if (!order) return common.returnResult(false, 404, 'Order not found.');
 
+        // userId is set only for a customer's own download.
+        if (userId && document !== 'credit-note' && !isInvoiceReleasedToCustomer(order)) {
+            return common.returnResult(false, 403, 'Complete the payment to download the invoice.');
+        }
+
         const copies = context.companySettingsData?.invoicePrintDuplicateCopy === true ? 2 : 1;
 
         if (document === 'credit-note') {
@@ -622,10 +635,12 @@ const getInvoicePdfForOrder = async (vendorId, orderId, userId, context, { docum
 /**
  * The order's current (ISSUED) invoice as an email attachment, for an Order
  * step email template with "Attach invoice" ticked. null when the order has no
- * issued invoice (e.g. it was voided) - the email then goes without it.
+ * issued invoice (e.g. it was voided) or the payment is not complete - the
+ * email then goes without it.
  */
 const buildInvoiceAttachment = async (order, companySettingsData) => {
     try {
+        if (!isInvoiceReleasedToCustomer(order)) return null;
         const invoice = await Invoice.findOne({ vendorId: order.vendorId, orderId: order._id, status: 'ISSUED' });
         if (!invoice) return null;
         const buffer = await renderPdf(invoice, { copies: companySettingsData?.invoicePrintDuplicateCopy === true ? 2 : 1 });

@@ -87,6 +87,9 @@ const ProductReviewsSection = ({ productId, productName, settings, onSignIn, onR
   const { summary, total } = reviews;
   const status = myStatus.data;
   const myReviews = status?.myReviews || [];
+  // Already reviewed, but none of their reviews is approved (rejected ones aren't
+  // in myReviews at all, pending ones have isApproved false): no thank-you box.
+  const hideWriteBox = status?.reason === 'ALREADY_REVIEWED' && myReviews.every((review) => review.isApproved === false);
 
   const renderWriteBox = () => {
     if (!isAuthenticated) {
@@ -138,10 +141,12 @@ const ProductReviewsSection = ({ productId, productName, settings, onSignIn, onR
             !reviews.loading && <p className="text-sm text-slate-500">No reviews yet.</p>
           )}
 
-          <div className="rounded-xl border border-slate-200 p-4">
-            <h3 className="text-sm font-bold text-slate-900">Review this product</h3>
-            <div className="mt-1.5">{renderWriteBox()}</div>
-          </div>
+          {!hideWriteBox && (
+            <div className="rounded-xl border border-slate-200 p-4">
+              <h3 className="text-sm font-bold text-slate-900">Review this product</h3>
+              <div className="mt-1.5">{renderWriteBox()}</div>
+            </div>
+          )}
         </aside>
 
         <div className="min-w-0">

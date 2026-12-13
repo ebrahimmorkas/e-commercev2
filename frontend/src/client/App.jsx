@@ -475,7 +475,7 @@ const ClientApp = () => {
           <UnsubscribePage token={route.token} onGoHome={goHome} onOpenPreferences={isAuthenticated ? openPrivacySettings : undefined} />
         )}
         {route.type === 'order-detail' && isAuthenticated && (
-          <OrderDetailPage orderId={route.id} onBack={openOrders} onGoHome={goHome} />
+          <OrderDetailPage orderId={route.id} onBack={openOrders} onGoHome={goHome} onOpenProduct={openProduct} />
         )}
         <div hidden={route.type === 'product'}>
         {listView?.type === 'products' && (

@@ -212,14 +212,14 @@ const CheckoutPage = ({
               Prices updated for delivery to this address{deliveryPricing.currency?.code ? ` - shown in ${deliveryPricing.currency.code}` : ''}.
             </p>
           )}
-          <div className="mt-4 flex justify-between text-sm text-slate-600">
+          <div className="mt-4 flex flex-wrap justify-between gap-x-3 text-sm text-slate-600">
             <span>Items ({lineItems.reduce((sum, item) => sum + item.quantity, 0)})</span>
-            <span>{formatMoney(subtotal)}</span>
+            <span className="ml-auto min-w-0 wrap-anywhere">{formatMoney(subtotal)}</span>
           </div>
           {shippingEstimate && (
-            <div className="mt-2 flex justify-between text-sm text-slate-600">
+            <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm text-slate-600">
               <span>Shipping</span>
-              <span>{formatShippingEstimate(shippingEstimate, formatMoney)}</span>
+              <span className="ml-auto min-w-0 wrap-anywhere">{formatShippingEstimate(shippingEstimate, formatMoney)}</span>
             </div>
           )}
           {shippingEstimate?.isShippingPending && (
@@ -230,20 +230,20 @@ const CheckoutPage = ({
           )}
           <TaxEstimateRows estimate={taxEstimate} formatMoney={formatMoney} />
           {discountDeduction > 0 && (
-            <div className="mt-2 flex justify-between text-sm text-emerald-600">
+            <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm text-emerald-600">
               <span>Discount</span>
-              <span>− {formatMoney(discountDeduction)}</span>
+              <span className="ml-auto min-w-0 wrap-anywhere">− {formatMoney(discountDeduction)}</span>
             </div>
           )}
           {freeCashDeduction > 0 && (
-            <div className="mt-2 flex justify-between text-sm text-emerald-600">
+            <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm text-emerald-600">
               <span>Free Cash</span>
-              <span>− {formatMoney(freeCashDeduction)}</span>
+              <span className="ml-auto min-w-0 wrap-anywhere">− {formatMoney(freeCashDeduction)}</span>
             </div>
           )}
-          <div className="mt-2 pt-3 border-t border-slate-200 flex justify-between text-base font-bold text-slate-900">
+          <div className="mt-2 pt-3 border-t border-slate-200 flex flex-wrap justify-between gap-x-3 text-base font-bold text-slate-900">
             <span>Estimated total</span>
-            <span>{formatMoney(subtotal - discountDeduction - freeCashDeduction + shippingAmountForTotal(shippingEstimate) + taxAmountForTotal(taxEstimate))}</span>
+            <span className="ml-auto min-w-0 wrap-anywhere">{formatMoney(subtotal - discountDeduction - freeCashDeduction + shippingAmountForTotal(shippingEstimate) + taxAmountForTotal(taxEstimate))}</span>
           </div>
           <p className="mt-1 text-xs text-slate-400">Discounts and Free Cash are confirmed when the order is placed.</p>
           <button

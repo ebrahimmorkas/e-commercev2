@@ -17,15 +17,15 @@ const TaxEstimateRows = ({ estimate, formatMoney }) => {
     <>
       {rows.length > 1 ? (
         rows.map((row) => (
-          <div key={row.key} className="mt-2 flex justify-between text-sm text-slate-600">
+          <div key={row.key} className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm text-slate-600">
             <span>{row.label}</span>
-            <span>{formatMoney(row.amount)}</span>
+            <span className="ml-auto min-w-0 wrap-anywhere">{formatMoney(row.amount)}</span>
           </div>
         ))
       ) : (
-        <div className="mt-2 flex justify-between text-sm text-slate-600">
+        <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm text-slate-600">
           <span>{rows[0]?.label || 'Tax'}</span>
-          <span>{formatMoney(estimate.totalTaxAmount)}</span>
+          <span className="ml-auto min-w-0 wrap-anywhere">{formatMoney(estimate.totalTaxAmount)}</span>
         </div>
       )}
       {estimate.estimatedCountryName ? (
