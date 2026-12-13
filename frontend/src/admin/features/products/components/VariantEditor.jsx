@@ -107,7 +107,7 @@ const VariantEditor = ({
             title: (
               <span className="flex items-center gap-2">
                 <LayersIcon />
-                Overrides (description, disclaimer, bulk pricing)
+                Overrides ({isBulkPricingFeatureOn ? 'description, disclaimer, bulk pricing' : 'description, disclaimer'})
               </span>
             ),
             content: (
@@ -118,13 +118,16 @@ const VariantEditor = ({
                 <Checkbox label="Same disclaimer as product" checked={variant.isDisclaimerSameFromProductBasicDetails} onChange={(e) => patch({ isDisclaimerSameFromProductBasicDetails: e.target.checked })} />
                 <InputField label="Additional Disclaimer" value={variant.variantAdditionalDisclaimer} onChange={(e) => patch({ variantAdditionalDisclaimer: e.target.value })} />
 
-                <Checkbox label="Same bulk pricing as product" checked={variant.isBulkPricingSameFromProductBasicDetails} onChange={(e) => patch({ isBulkPricingSameFromProductBasicDetails: e.target.checked })} />
-                <BulkPricingListEditor
-                  label="Additional Bulk Pricing"
-                  value={variant.variantAdditionalBulkPricing}
-                  onChange={(v) => patch({ variantAdditionalBulkPricing: v })}
-                  disabled={!isBulkPricingFeatureOn}
-                />
+                {isBulkPricingFeatureOn && (
+                  <>
+                    <Checkbox label="Same bulk pricing as product" checked={variant.isBulkPricingSameFromProductBasicDetails} onChange={(e) => patch({ isBulkPricingSameFromProductBasicDetails: e.target.checked })} />
+                    <BulkPricingListEditor
+                      label="Additional Bulk Pricing"
+                      value={variant.variantAdditionalBulkPricing}
+                      onChange={(v) => patch({ variantAdditionalBulkPricing: v })}
+                    />
+                  </>
+                )}
               </div>
             ),
           },

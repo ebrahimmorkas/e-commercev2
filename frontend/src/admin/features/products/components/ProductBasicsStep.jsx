@@ -133,9 +133,11 @@ const ProductBasicsStep = ({
         </SectionCard>
       )}
 
-      <SectionCard icon={<CoinsIcon />} title="Bulk Pricing" description="Optional quantity-based discount tiers for the whole product.">
-        <BulkPricingListEditor value={draft.bulkPricing} onChange={(v) => patch({ bulkPricing: v })} disabled={!isBulkPricingFeatureOn} />
-      </SectionCard>
+      {isBulkPricingFeatureOn && (
+        <SectionCard icon={<CoinsIcon />} title="Bulk Pricing" description="Optional quantity-based discount tiers for the whole product.">
+          <BulkPricingListEditor value={draft.bulkPricing} onChange={(v) => patch({ bulkPricing: v })} />
+        </SectionCard>
+      )}
     </div>
   );
 };

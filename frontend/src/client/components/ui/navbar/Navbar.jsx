@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import theme from './theme/theme';
-import { UserIcon, LogoutIcon } from '../header/icons';
+import { LogoutIcon } from '../header/icons';
 import { ChevronDownIcon, MenuIcon, CloseIcon, HomeIcon, ShopIcon, TagIcon, BookIcon, PenIcon } from './icons';
 import { useStorefrontCategories } from '../../../features/categories/hooks/useStorefrontCategories';
 import { useStorefrontBrands } from '../../../features/brands/hooks/useStorefrontBrands';
@@ -546,7 +546,6 @@ const Navbar = ({
   onOpenBlog,
   isAuthenticated = false,
   user = null,
-  onLoginClick,
   onLogout,
 }) => {
   const { categoryTree, loading: categoriesLoading } = useStorefrontCategories();
@@ -791,19 +790,6 @@ const Navbar = ({
           ) : (
           <>
           {/* Logged-in users see their info in the top bar; logged-out ones get a Login button. */}
-          {!isAuthenticated && (
-            <div className="px-4 pt-4 pb-3 border-b border-slate-100">
-              <button
-                type="button"
-                onClick={runAndClose(onLoginClick)}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-amber-600 cursor-pointer"
-              >
-                <UserIcon className="w-4 h-4" />
-                Login / Sign up
-              </button>
-            </div>
-          )}
-
           <div className="p-3 space-y-1">
             <a href="/" onClick={closeMobile} className={DRAWER_ROW}>
               <DrawerIcon icon={HomeIcon} />

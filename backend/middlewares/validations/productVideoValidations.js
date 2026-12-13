@@ -7,7 +7,10 @@ const Joi = require('joi');
 // POST /products/upload-product-video - the file itself (field "video") is
 // checked by middlewares/productVideoUpload.js; no other fields are accepted
 // (validate() strips anything else).
-const uploadProductVideoSchema = Joi.object({});
+const uploadProductVideoSchema = Joi.object({
+    // true = store the video without its audio track (utils/stripVideoAudio.js).
+    removeAudio: Joi.boolean().default(false)
+});
 
 // DELETE /products/product-video/:videoId
 const productVideoIdParamSchema = Joi.object({

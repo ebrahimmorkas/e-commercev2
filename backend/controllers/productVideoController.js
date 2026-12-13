@@ -31,6 +31,7 @@ const uploadProductVideo = async (req, res) => {
             vendorId,
             userId: req.user._id,
             file: req.file,
+            removeAudio: req.body?.removeAudio === true || req.body?.removeAudio === 'true',
             companyMasterData: req.companyMasterData,
             websiteMasterData: req.websiteMasterData
         });

@@ -47,6 +47,12 @@ const updateSize = (draft, sizeClientId, update) => ({
 export const useProductVideoUploads = ({ draft, setDraft, toast }) => {
   const [settings, setSettings] = useState(null);
   const [uploads, setUploads] = useState([]);
+  // Applies to videos picked from now on: the server stores them without sound.
+  const [removeAudio, setRemoveAudio] = useState(false);
+  const removeAudioRef = useRef(removeAudio);
+  useEffect(() => {
+    removeAudioRef.current = removeAudio;
+  }, [removeAudio]);
 
   // Latest draft/uploads for the async upload callbacks (kept in sync after each render).
   const draftRef = useRef(draft);
@@ -109,6 +115,7 @@ export const useProductVideoUploads = ({ draft, setDraft, toast }) => {
 
     uploadProductVideo(file, {
       signal: controller.signal,
+      removeAudio: removeAudioRef.current,
       onProgress: (fraction) => patchUpload(uploadId, { progress: fraction }),
     })
       .then(({ video }) => {
@@ -230,6 +237,8 @@ export const useProductVideoUploads = ({ draft, setDraft, toast }) => {
   return {
     settings,
     uploads,
+    removeAudio,
+    setRemoveAudio,
     isUploading,
     usedCount: countDraftVideos(draft) + uploads.filter((upload) => upload.status === 'uploading').length,
     selectFiles,
