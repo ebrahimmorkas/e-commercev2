@@ -394,7 +394,7 @@ const renderPdf = async (invoice, options = {}) =>
 
 // A customer gets the invoice only once the order's payment is complete (a
 // refunded order was paid, so it keeps it). The admin is not restricted.
-const isInvoiceReleasedToCustomer = (order) => ['PAID', 'REFUNDED'].includes(order?.payment?.status);
+const isInvoiceReleasedToCustomer = (order) => ['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(order?.payment?.status);
 
 const emailInvoiceToCustomer = async (order, invoice, { companySettingsData, companyMasterData, websiteMasterData }) => {
     try {

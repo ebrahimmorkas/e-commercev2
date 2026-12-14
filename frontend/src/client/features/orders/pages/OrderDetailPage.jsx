@@ -133,7 +133,7 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome, onOpenProduct }) => {
   }
 
   // The invoice is offered only once the money is in (a refunded order was paid, so it keeps it).
-  const isAwaitingPayment = !['PAID', 'REFUNDED'].includes(order.payment?.status);
+  const isAwaitingPayment = !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.payment?.status);
 
   // Offered until the store marks the payment complete. Not on a cancelled order,
   // nor while the shipping charge is still to be added (the total is incomplete).
