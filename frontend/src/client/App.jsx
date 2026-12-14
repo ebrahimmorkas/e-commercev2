@@ -15,6 +15,7 @@ import AuthModal from './features/auth/components/AuthModal';
 import CheckoutPage from './features/orders/pages/CheckoutPage';
 import OrdersPage from './features/orders/pages/OrdersPage';
 import OrderDetailPage from './features/orders/pages/OrderDetailPage';
+import PaymentResultPage from './features/orders/pages/PaymentResultPage';
 import AddressesPage from './features/address/pages/AddressesPage';
 import { useToast } from '../components/common/Toast';
 import EmptyState from '../components/common/EmptyState/EmptyState';
@@ -74,6 +75,10 @@ const parseRoute = () => {
   }
   if (path === '/cart') return { type: 'cart' };
   if (path === '/checkout') return { type: 'checkout' };
+  // Where the payment gateway (Razorpay) sends the customer back to after paying.
+  if (path === '/checkout/payment-result') {
+    return { type: 'payment-result', orderId: new URLSearchParams(window.location.search).get('orderId') };
+  }
   if (path === '/orders') return { type: 'orders' };
   if (path === '/addresses') return { type: 'addresses' };
   if (path === '/blog' || path === '/blog/') return { type: 'blog' };
@@ -236,7 +241,7 @@ const ClientApp = () => {
   const handleLogout = () => {
     logout();
     setDeliveryAddressId(null);
-    if (route.type === 'checkout' || route.type === 'orders' || route.type === 'order-detail' || route.type === 'addresses')
+    if (route.type === 'checkout' || route.type === 'orders' || route.type === 'order-detail' || route.type === 'addresses' || route.type === 'payment-result')
       goHome();
   };
 
@@ -435,6 +440,7 @@ const ClientApp = () => {
         {(route.type === 'checkout' ||
           route.type === 'orders' ||
           route.type === 'order-detail' ||
+          route.type === 'payment-result' ||
           route.type === 'addresses') &&
           !isAuthenticated && (
             <SignInGate onBack={goHome} onSignIn={() => setAuthModalOpen(true)} />
@@ -454,6 +460,9 @@ const ClientApp = () => {
         )}
         {route.type === 'orders' && isAuthenticated && <OrdersPage onBack={goHome} onOpenOrder={openOrderDetail} />}
         {route.type === 'addresses' && isAuthenticated && <AddressesPage onBack={goHome} />}
+        {route.type === 'payment-result' && isAuthenticated && (
+          <PaymentResultPage orderId={route.orderId} onViewOrder={openOrderDetail} onGoHome={goHome} />
+        )}
         {route.type === 'order-detail' && isAuthenticated && (
           <OrderDetailPage orderId={route.id} onBack={openOrders} onGoHome={goHome} />
         )}

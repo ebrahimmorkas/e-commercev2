@@ -6,6 +6,10 @@ const common = require('../utils/common');
 const logger = require('../utils/logger');
 const internationalPrice = require('../utils/internationalPrice');
 const { RETURN_EXCHANGE_ELIGIBLE_STEP_CODES } = require('../constants/orderStepConstants');
+const paymentRefundService = require('./paymentRefundService');
+const { PAYMENT_REFUND_SOURCES } = require('../constants/paymentGatewayConstants');
+const { ORDER_NOTIFICATION_TYPES } = require('../constants/orderRealtimeConstants');
+const { notifyOrderChanged } = require('./orderRealtimeService');
 
 // Mirrors resolveEligibleReturnItems in orderReturnService.js, checking the
 // size's `exchange` policy instead of `return`.
@@ -296,13 +300,45 @@ const markExchangeCompleted = async (vendorId, adminUserId, exchangeId) => {
             return common.returnResult(false, 400, 'Only a shipped exchange can be marked completed.');
         }
 
+        // Exchanged into something cheaper (totalPriceDifference < 0) on an order
+        // paid through a payment gateway: the difference goes back through it
+        // FIRST. If the gateway refuses, the exchange stays REPLACEMENT_SHIPPED
+        // and the admin sees why. (A positive difference - the customer owing
+        // more - is still collected by hand.)
+        const owedToCustomer = Math.max(0, -Number(orderExchange.totalPriceDifference || 0));
+        let gatewayRefund = common.returnResult(true, 200, 'No refund due', { isGatewayRefund: false, amount: 0 });
+        if (owedToCustomer > 0) {
+            const paidOrder = await Order.findOne({ _id: orderExchange.orderId, vendorId });
+            if (paidOrder) {
+                gatewayRefund = await paymentRefundService.refundThroughGateway({
+                    vendorId,
+                    adminUserId,
+                    order: paidOrder,
+                    source: PAYMENT_REFUND_SOURCES.EXCHANGE,
+                    sourceId: orderExchange._id,
+                    amount: owedToCustomer,
+                    note: `Exchange price difference for order ${paidOrder.orderNumber}`
+                });
+                if (!gatewayRefund.isSuccess) {
+                    return gatewayRefund;
+                }
+            }
+        }
+
         orderExchange.exchangeStatus = 'COMPLETED';
         orderExchange.completedAt = new Date();
         orderExchange.updatedBy = adminUserId;
         await orderExchange.save();
 
-        logger.logInfo(1, 0, 'Exchange completed', { vendorId, exchangeId });
-        return common.returnResult(true, 200, 'Exchange marked as completed', { orderExchange });
+        if (gatewayRefund.meta.isGatewayRefund) {
+            const refreshed = await paymentRefundService.recordRefundOnOrder(vendorId, orderExchange.orderId, gatewayRefund.meta.amount);
+            if (refreshed) notifyOrderChanged(refreshed, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+        }
+
+        logger.logInfo(1, 0, 'Exchange completed', { vendorId, exchangeId, isGatewayRefund: gatewayRefund.meta.isGatewayRefund });
+        return common.returnResult(true, 200, gatewayRefund.meta.isGatewayRefund
+            ? `Exchange marked as completed. ${gatewayRefund.message}`
+            : 'Exchange marked as completed', { orderExchange });
     } catch (err) {
         throw err;
     }

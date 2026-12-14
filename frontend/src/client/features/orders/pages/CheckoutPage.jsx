@@ -4,7 +4,8 @@ import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import AddressPicker from '../../address/components/AddressPicker';
 import { placeOrder } from '../api/ordersApi';
-import { selectCashOnDelivery, selectManualTransfer } from '../api/paymentApi';
+import { selectCashOnDelivery, selectManualTransfer, initiateOnlinePayment } from '../api/paymentApi';
+import { useToast } from '../../../../components/common/Toast';
 import { usePaymentOptions } from '../hooks/usePaymentOptions';
 import PaymentMethodModal, { PAYMENT_METHOD_CHOICES } from '../components/PaymentMethodModal';
 import BankTransferModal from '../components/BankTransferModal';
@@ -65,6 +66,9 @@ const CheckoutPage = ({
   const isRepricedForAddress = !!deliveryPricing
     && (deliveryPricing.isInternationalPrice !== isBrowsingInternational || deliveryPricing.currency?.code !== browsingCurrency?.code);
   const [placing, setPlacing] = useState(false);
+  // On its way to the payment gateway's page - the button stays busy until the browser leaves.
+  const [redirecting, setRedirecting] = useState(false);
+  const toast = useToast();
   const [error, setError] = useState('');
   const { user } = useAuth();
   // What the store offers (COD / pay by QR or bank transfer), from Company Settings.
@@ -108,14 +112,17 @@ const CheckoutPage = ({
 
   const offersCod = paymentOptions?.cod === true;
   const offersOnline = !!paymentOptions?.online;
+  // Pay on the payment gateway's page (e.g. Razorpay) - { key, name } or null.
+  const gateway = paymentOptions?.gateway || null;
   // No way to pay: the options could not be loaded (so it's unknown whether
-  // COD is allowed), or COD is off and there are no bank details to show.
+  // COD is allowed), or COD is off and there is neither a payment gateway nor
+  // bank details to show.
   // The order is blocked - never placed without a payment method.
   const paymentIssueReason = paymentOptionsLoading
     ? null
     : !paymentOptions
       ? CHECKOUT_ISSUE_REASONS.OPTIONS_FAILED
-      : !offersCod && !offersOnline
+      : !offersCod && !offersOnline && !gateway
         ? CHECKOUT_ISSUE_REASONS.NO_PAYMENT_OPTION
         : null;
 
@@ -145,6 +152,23 @@ const CheckoutPage = ({
       await selectCashOnDelivery(order._id).catch(() => {});
       setMethodModalOpen(false);
       onPlaced(order._id);
+      return;
+    }
+
+    // Pay on the gateway's page; it sends the customer back to
+    // /checkout/payment-result. If the payment can't be started, the order
+    // still exists - its page offers "Pay online" again.
+    if (method === PAYMENT_METHOD_CHOICES.GATEWAY) {
+      setRedirecting(true);
+      try {
+        const { redirectUrl } = await initiateOnlinePayment(order._id);
+        window.location.assign(redirectUrl);
+      } catch (err) {
+        setRedirecting(false);
+        setMethodModalOpen(false);
+        toast.error(`${err.message || 'Could not start the payment.'} Your order is placed - you can pay for it from the order page.`);
+        onPlaced(order._id);
+      }
       return;
     }
 
@@ -271,7 +295,8 @@ const CheckoutPage = ({
         isOpen={methodModalOpen}
         codEnabled={offersCod}
         onlineEnabled={offersOnline}
-        placing={placing}
+        gateway={gateway}
+        placing={placing || redirecting}
         error={methodError}
         onClose={() => setMethodModalOpen(false)}
         onConfirm={handleConfirmMethod}

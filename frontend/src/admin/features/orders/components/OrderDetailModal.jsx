@@ -8,6 +8,7 @@ import { useInvoiceDownload } from '../../../../hooks/useInvoiceDownload';
 import { downloadInvoiceAdmin, downloadCreditNoteAdmin } from '../api/orderAdminApi';
 import OrderStatusTimeline from './OrderStatusTimeline';
 import OrderItems from './OrderItems';
+import GatewayRefunds from './GatewayRefunds';
 import AdvanceStepForm from './AdvanceStepForm';
 import AssignDeliveryAgentForm from './AssignDeliveryAgentForm';
 import ChangeDeliveryDateForm from './ChangeDeliveryDateForm';
@@ -275,6 +276,7 @@ const OrderDetailModal = ({ orderId, onClose, onChanged }) => {
               <span>Payment</span>
               <span className="font-medium text-gray-700">{order.payment?.status || 'PENDING'}</span>
             </div>
+            <GatewayRefunds order={order} />
           </div>
 
           {isOrderLocked(order) ? (

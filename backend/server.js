@@ -106,7 +106,21 @@ app.use(cors({
 
 connectDB();
 
-app.use(express.json());
+// Payment webhooks keep the exact bytes they were sent with (req.rawBody):
+// Razorpay's X-Razorpay-Signature is an HMAC of that raw body, and a
+// re-serialised req.body would not match it. Only these routes - no other
+// request pays for the extra buffer.
+app.use(express.json({
+  verify: (req, res, buf) => {
+    try {
+      if (req.originalUrl && req.originalUrl.startsWith('/api/payments/callback/')) {
+        req.rawBody = buf;
+      }
+    } catch (err) {
+      throw err;
+    }
+  }
+}));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser(process.env.COOKIE_SECRET));
 app.use('/uploads', express.static('uploads'));

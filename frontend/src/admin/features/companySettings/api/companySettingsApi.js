@@ -130,6 +130,25 @@ export const saveEmailAccount = (fields) => apiRequest(`${BASE}/email-account`, 
 
 export const removeEmailAccount = () => apiRequest(`${BASE}/email-account`, { method: 'DELETE' });
 
+/**
+ * The vendor's own Razorpay account (Payment & Bank tab). Secrets are never
+ * returned - only hasKeySecret / hasWebhookSecret.
+ * isAvailable is false when online payment isn't granted to the store or its
+ * gateway isn't Razorpay - the section is hidden then.
+ * @returns {Promise<{ isAvailable: boolean, account: null | { keyId: string, mode: 'test'|'live'|null, hasKeySecret: boolean, hasWebhookSecret: boolean, isActive: boolean, verifiedAt: string|null }, webhookUrl: string|null }>}
+ */
+export const getRazorpayAccount = () => apiRequest(`${BASE}/razorpay-account`);
+
+/**
+ * Checks the keys with Razorpay first and saves only if Razorpay accepts
+ * them (live at once). Leave keySecret / webhookSecret out to keep the saved ones.
+ * @param {{ keyId: string, keySecret?: string, webhookSecret?: string }} fields
+ */
+export const saveRazorpayAccount = (fields) => apiRequest(`${BASE}/razorpay-account`, { method: 'PUT', body: fields });
+
+/** Turns online payment off until keys are added again. */
+export const removeRazorpayAccount = () => apiRequest(`${BASE}/razorpay-account`, { method: 'DELETE' });
+
 /** Sends a test email through the saved account - to `to`, or the account's own address when empty. */
 export const sendTestEmail = (to) => apiRequest(`${BASE}/email-account/test`, { method: 'POST', body: to ? { to } : {} });
 
@@ -145,6 +164,9 @@ export default {
   getEmailAccount,
   saveEmailAccount,
   removeEmailAccount,
+  getRazorpayAccount,
+  saveRazorpayAccount,
+  removeRazorpayAccount,
   sendTestEmail,
 };
 

@@ -7,6 +7,10 @@ const logger = require('../utils/logger');
 const { RETURN_EXCHANGE_ELIGIBLE_STEP_CODES } = require('../constants/orderStepConstants');
 const cartService = require('./cartService');
 const discountUsageService = require('./discountUsageService');
+const paymentRefundService = require('./paymentRefundService');
+const { PAYMENT_REFUND_SOURCES } = require('../constants/paymentGatewayConstants');
+const { ORDER_NOTIFICATION_TYPES } = require('../constants/orderRealtimeConstants');
+const { notifyOrderChanged } = require('./orderRealtimeService');
 
 // Flattens the order's cart into its checked-out line items, then keeps
 // only the ones whose live Product size still has an active return policy
@@ -234,6 +238,25 @@ const markReturnRefunded = async (vendorId, adminUserId, returnId, companyMaster
             return common.returnResult(false, 400, 'Only a picked-up return can be marked refunded.');
         }
 
+        // Paid through a payment gateway: the return's amount goes back through
+        // it FIRST (never more than is still refundable). If the gateway
+        // refuses, the return stays PICKED_UP and the admin sees why.
+        const paidOrder = await Order.findOne({ _id: orderReturn.orderId, vendorId });
+        const gatewayRefund = paidOrder
+            ? await paymentRefundService.refundThroughGateway({
+                vendorId,
+                adminUserId,
+                order: paidOrder,
+                source: PAYMENT_REFUND_SOURCES.RETURN,
+                sourceId: orderReturn._id,
+                amount: orderReturn.totalRefundAmount,
+                note: `Return refund for order ${paidOrder.orderNumber}`
+            })
+            : common.returnResult(true, 200, 'No order', { isGatewayRefund: false, amount: 0 });
+        if (!gatewayRefund.isSuccess) {
+            return gatewayRefund;
+        }
+
         orderReturn.returnStatus = 'REFUNDED';
         orderReturn.refundedAt = new Date();
         orderReturn.updatedBy = adminUserId;
@@ -246,14 +269,21 @@ const markReturnRefunded = async (vendorId, adminUserId, returnId, companyMaster
             { new: true }
         );
 
+        if (gatewayRefund.meta.isGatewayRefund) {
+            const refreshed = await paymentRefundService.recordRefundOnOrder(vendorId, orderReturn.orderId, gatewayRefund.meta.amount);
+            if (refreshed) notifyOrderChanged(refreshed, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+        }
+
         if (order) {
             await cartService.refundFreeCashForReturn(vendorId, order, orderReturn, companyMasterData, websiteMasterData, companySettingsData, adminUserId);
             // Only once the whole order has been returned and refunded.
             await discountUsageService.releaseFirstOrderDiscountsIfFullyReturned(vendorId, order);
         }
 
-        logger.logInfo(1, 0, 'Return marked refunded', { vendorId, returnId });
-        return common.returnResult(true, 200, 'Return marked as refunded', { orderReturn });
+        logger.logInfo(1, 0, 'Return marked refunded', { vendorId, returnId, isGatewayRefund: gatewayRefund.meta.isGatewayRefund });
+        return common.returnResult(true, 200, gatewayRefund.meta.isGatewayRefund
+            ? `Return marked as refunded. ${gatewayRefund.message}`
+            : 'Return marked as refunded', { orderReturn });
     } catch (err) {
         throw err;
     }

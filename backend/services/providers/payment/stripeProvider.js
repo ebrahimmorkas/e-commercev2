@@ -132,17 +132,39 @@ const verifyTransaction = async ({ tranRef, credentials, order }) => {
         }
 
         const isPaid = raw.payment_status === 'paid';
+        // 'open' = the customer can still pay on Stripe's page; 'complete'
+        // with an async method (e.g. bank debit) still processing is pending too.
+        const isPending = !isPaid && (raw.status === 'open' || (raw.status === 'complete' && raw.payment_status === 'unpaid'));
         const decimalPlaces = order?.currencyDecimalPlaces ?? 2;
 
         return {
             isSuccess: true,
             isPaid,
+            isPending,
             transactionRef: raw.id || tranRef,
             amount: raw.amount_total != null ? fromSmallestUnit(raw.amount_total, decimalPlaces) : undefined,
             currencyCode: raw.currency ? raw.currency.toUpperCase() : undefined,
             statusMessage: raw.payment_status,
             raw
         };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Expires a still-open Checkout Session, so an abandoned attempt can't be
+// paid after the customer started a new one. Stripe refuses it for a session
+// that is already complete - reported, never thrown.
+const cancelSession = async ({ tranRef, credentials }) => {
+    try {
+        if (!tranRef) return { isSuccess: true };
+        const baseUrl = credentials.baseUrl || defaults.defaultBaseUrl;
+        const response = await fetch(`${baseUrl}${SESSIONS_PATH}/${encodeURIComponent(tranRef)}/expire`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${credentials.serverKey}` }
+        });
+        const raw = await response.json();
+        return response.ok ? { isSuccess: true, raw } : { isSuccess: false, message: raw?.error?.message || 'Stripe could not expire the session.', raw };
     } catch (err) {
         throw err;
     }
@@ -163,7 +185,8 @@ const RELEVANT_EVENT_TYPES = [
 // Stripe webhook event payload.
 const extractReference = (payload) => {
     if (!RELEVANT_EVENT_TYPES.includes(payload?.type)) {
-        return { cartId: null, tranRef: null };
+        // Answered 200 so Stripe doesn't keep retrying an event we don't use.
+        return { cartId: null, tranRef: null, isIgnoredEvent: true };
     }
     const sessionObject = payload?.data?.object;
     return {
@@ -172,8 +195,85 @@ const extractReference = (payload) => {
     };
 };
 
+// Stripe refund status -> PaymentRefund.refundStatus.
+const mapRefundStatus = (status) => {
+    try {
+        if (status === 'succeeded') return 'PROCESSED';
+        if (status === 'failed' || status === 'canceled') return 'FAILED';
+        return 'PENDING';
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Order.payment.transactionId holds the Checkout Session id (cs_...) for
+// Stripe orders - a refund needs that session's payment intent (pi_...).
+const resolvePaymentIntent = async (paymentRef, baseUrl, credentials) => {
+    try {
+        if (String(paymentRef).startsWith('pi_')) {
+            return { isSuccess: true, paymentIntent: paymentRef };
+        }
+        const response = await fetch(`${baseUrl}${SESSIONS_PATH}/${encodeURIComponent(paymentRef)}`, {
+            method: 'GET',
+            headers: { 'Authorization': `Bearer ${credentials.serverKey}` }
+        });
+        const raw = await response.json();
+        if (!response.ok || !raw.payment_intent) {
+            return { isSuccess: false, message: raw?.error?.message || 'Stripe did not return the payment of this checkout session.', raw };
+        }
+        return { isSuccess: true, paymentIntent: typeof raw.payment_intent === 'string' ? raw.payment_intent : raw.payment_intent.id };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Sends `amount` of a paid order back to the customer, under the vendor's
+// own Stripe account. idempotencyKey goes into Stripe's Idempotency-Key
+// header, so repeating the same call (after a crash/timeout) returns the
+// same refund instead of making a second one.
+const refund = async ({ paymentRef, amount, order, credentials, idempotencyKey, note }) => {
+    try {
+        if (!paymentRef) {
+            return { isSuccess: false, message: 'This order has no Stripe payment to refund against.' };
+        }
+        const baseUrl = credentials.baseUrl || defaults.defaultBaseUrl;
+        const intent = await resolvePaymentIntent(paymentRef, baseUrl, credentials);
+        if (!intent.isSuccess) {
+            return intent;
+        }
+
+        const decimalPlaces = order?.currencyDecimalPlaces ?? 2;
+        const response = await fetch(`${baseUrl}/v1/refunds`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Authorization': `Bearer ${credentials.serverKey}`,
+                'Idempotency-Key': idempotencyKey
+            },
+            body: toFormBody({
+                payment_intent: intent.paymentIntent,
+                amount: toSmallestUnit(amount, decimalPlaces),
+                metadata: {
+                    orderNumber: order?.orderNumber,
+                    reason: note ? String(note).slice(0, 450) : undefined
+                }
+            })
+        });
+        const raw = await response.json();
+
+        if (!response.ok) {
+            return { isSuccess: false, message: raw?.error?.message || 'Stripe refused the refund.', raw };
+        }
+        return { isSuccess: true, refundStatus: mapRefundStatus(raw.status), gatewayRefundRef: raw.id || null, raw };
+    } catch (err) {
+        throw err;
+    }
+};
+
 module.exports = {
     createSession,
     verifyTransaction,
-    extractReference
+    extractReference,
+    cancelSession,
+    refund
 };

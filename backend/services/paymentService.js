@@ -3,6 +3,8 @@ const Order = require('../models/Order');
 const PaymentTransaction = require('../models/PaymentTransaction');
 const paymentProviderFactory = require('./providers/payment/paymentProviderFactory');
 const vendorPaymentGatewayCredentialsService = require('./vendorPaymentGatewayCredentialsService');
+const paymentRefundService = require('./paymentRefundService');
+const { resolvePaymentGateway } = require('./paymentGatewayResolver');
 const { PAYMENT_METHODS, PAYMENT_TRANSACTION_STATUSES } = require('../constants/paymentGatewayConstants');
 const { ORDER_NOTIFICATION_TYPES } = require('../constants/orderRealtimeConstants');
 const { notifyOrderChanged } = require('./orderRealtimeService');
@@ -16,17 +18,65 @@ const {
 const logger = require('../utils/logger');
 const common = require('../utils/common');
 
-// WebsiteMaster.mainPaymentGateway (non-null) forces every vendor onto that
-// one gateway. Otherwise a vendor uses whichever gateway the platform admin
-// assigned it directly on CompanyMaster.paymentGateway - same convention as
-// emailService/resolveEmailProvider in emailService.js.
-const resolvePaymentGateway = (websiteMasterData, companyMasterData) => {
+// The browser's way back to the store after paying. Live, that's the
+// vendor's own domain over https. PAYMENT_RETURN_ORIGIN overrides it for
+// local development (e.g. http://localhost:5173 - the Vite dev server).
+const storefrontOrigin = (vendorDomain) => {
     try {
-        if (websiteMasterData?.mainPaymentGateway) {
-            return websiteMasterData.mainPaymentGateway;
-        }
+        const override = (process.env.PAYMENT_RETURN_ORIGIN || '').trim().replace(/\/+$/, '');
+        return override || `https://${vendorDomain}`;
+    } catch (err) {
+        throw err;
+    }
+};
 
-        return companyMasterData?.paymentGateway || null;
+// Compares two money amounts at the order currency's precision (a float like
+// 99.99000000001 must still match 99.99).
+const isSameAmount = (a, b, decimalPlaces) => {
+    try {
+        const factor = 10 ** (Number.isInteger(decimalPlaces) ? decimalPlaces : 2);
+        return Math.round(Number(a) * factor) === Math.round(Number(b) * factor);
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Before a new attempt: an earlier attempt that is still open at the gateway
+// (e.g. a Razorpay link the customer left) is checked - if it was paid after
+// all, that is recorded instead of charging again; otherwise it is cancelled
+// where the gateway allows it, so it can never be paid on top of the new one.
+// Returns true when the order turned out to be paid.
+const closeOpenAttempts = async (vendorId, order, provider, credentials, gatewayKey) => {
+    try {
+        const openAttempts = await PaymentTransaction.find({
+            vendorId, orderId: order._id, gateway: gatewayKey, transactionStatus: PAYMENT_TRANSACTION_STATUSES.INITIATED
+        });
+        for (const attempt of openAttempts) {
+            if (!attempt.gatewayTransactionRef) {
+                attempt.transactionStatus = PAYMENT_TRANSACTION_STATUSES.FAILED;
+                attempt.failureReason = 'Replaced by a newer payment attempt.';
+                await attempt.save();
+                continue;
+            }
+            const outcome = await applyVerifiedOutcome(vendorId, attempt, order, provider, credentials, null);
+            if (outcome.isPaid) return true;
+            // A gateway that can't cancel (PayTabs): the attempt stays open, so a
+            // late payment on it is still recorded by its webhook.
+            if (attempt.transactionStatus === PAYMENT_TRANSACTION_STATUSES.INITIATED && typeof provider.cancelSession === 'function') {
+                const cancelled = await provider.cancelSession({ tranRef: attempt.gatewayTransactionRef, credentials });
+                if (cancelled.isSuccess) {
+                    await claimTransaction(attempt, {
+                        transactionStatus: PAYMENT_TRANSACTION_STATUSES.FAILED,
+                        failureReason: 'Replaced by a newer payment attempt.'
+                    });
+                } else {
+                    // Not cancelled - maybe paid a moment ago: check once more.
+                    const recheck = await applyVerifiedOutcome(vendorId, attempt, order, provider, credentials, null);
+                    if (recheck.isPaid) return true;
+                }
+            }
+        }
+        return false;
     } catch (err) {
         throw err;
     }
@@ -41,6 +91,14 @@ const initiateOnlinePayment = async (vendorId, userId, orderId, vendorDomain, we
 
         if (order.payment.status === 'PAID') {
             return common.returnResult(false, 409, 'This order has already been paid.');
+        }
+
+        if (['REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.payment.status)) {
+            return common.returnResult(false, 409, 'This order has been refunded and can no longer be paid.');
+        }
+
+        if (order.cancelledAt) {
+            return common.returnResult(false, 409, 'This order was cancelled and can no longer be paid.');
         }
 
         // Manual shipping not entered yet - the total is still incomplete, so
@@ -74,7 +132,14 @@ const initiateOnlinePayment = async (vendorId, userId, orderId, vendorDomain, we
             return common.returnResult(false, 500, 'This store is not yet set up to receive online payments. Please contact support.');
         }
 
-        const gatewayReferenceId = `PT-${order.orderNumber}-${crypto.randomBytes(4).toString('hex')}`;
+        const provider = paymentProviderFactory.getProvider(gatewayKey);
+        const alreadyPaid = await closeOpenAttempts(vendorId, order, provider, credentials, gatewayKey);
+        if (alreadyPaid) {
+            return common.returnResult(false, 409, 'This order has already been paid.');
+        }
+
+        // Max 40 chars (Razorpay's reference_id limit) - orderNumber is short.
+        const gatewayReferenceId = `PT-${order.orderNumber}-${crypto.randomBytes(4).toString('hex')}`.slice(0, 40);
 
         const transaction = new PaymentTransaction({
             orderId: order._id,
@@ -94,11 +159,15 @@ const initiateOnlinePayment = async (vendorId, userId, orderId, vendorDomain, we
         // Encoded here (not left to the controller) since this URL is handed
         // straight to the gateway and the browser lands on it directly after
         // payment - the raw order _id must never appear in that redirect.
-        const returnUrl = `https://${vendorDomain}${process.env.PAYMENT_RETURN_PATH || '/checkout/payment-result'}?orderId=${common.encodeId(order._id)}`;
+        // encodeURIComponent: an encoded id may contain '+', '/' or '='.
+        const returnUrl = `${storefrontOrigin(vendorDomain)}${process.env.PAYMENT_RETURN_PATH || '/checkout/payment-result'}?orderId=${encodeURIComponent(common.encodeId(order._id))}`;
         const callbackUrl = `https://${vendorDomain}/api/payments/callback/${gatewayKey}`;
 
-        const provider = paymentProviderFactory.getProvider(gatewayKey);
-        const sessionResult = await provider.createSession({ order, transaction, returnUrl, callbackUrl, credentials });
+        // Pre-fills the gateway page (Razorpay uses it; others ignore it).
+        const user = await User.findOne({ _id: userId, vendorId }).select('name email phone_no').lean();
+        const customer = { name: user?.name, email: user?.email, phone: user?.phone_no };
+
+        const sessionResult = await provider.createSession({ order, transaction, returnUrl, callbackUrl, credentials, customer });
 
         if (!sessionResult.isSuccess) {
             transaction.transactionStatus = PAYMENT_TRANSACTION_STATUSES.FAILED;
@@ -154,6 +223,31 @@ const selectCashOnDelivery = async (vendorId, userId, orderId, companySettingsDa
     }
 };
 
+// The gateway checkout can offer, or null: online payment granted at both
+// levels (isPaymentGatewayFeatureOn), the vendor's own switch on, a gateway
+// assigned, and that vendor's credentials for it saved and active.
+const resolveCheckoutGateway = async (vendorId, websiteMasterData, companyMasterData, settings) => {
+    try {
+        if (websiteMasterData?.isPaymentGatewayFeatureOn !== true || companyMasterData?.isPaymentGatewayFeatureOn !== true) {
+            return null;
+        }
+        if (settings?.isPaymentGatewayFeatureOn === false) {
+            return null;
+        }
+        const gatewayKey = resolvePaymentGateway(websiteMasterData, companyMasterData);
+        if (!gatewayKey) {
+            return null;
+        }
+        const summary = await vendorPaymentGatewayCredentialsService.fetchCredentialsSummary(vendorId, gatewayKey);
+        if (!summary || summary.isActive !== true || summary.status === 'D') {
+            return null;
+        }
+        return { key: gatewayKey, name: paymentRefundService.gatewayName(gatewayKey) };
+    } catch (err) {
+        throw err;
+    }
+};
+
 // What the checkout can offer: Cash on Delivery (the two-level isCODFeatureOn
 // gate) and "pay online" by QR / bank transfer, with the details the vendor
 // filled in Company Settings (gated by the same two-level flag that gates
@@ -185,10 +279,14 @@ const getCheckoutPaymentOptions = async (vendorId, websiteMasterData, companyMas
         const hasBankDetails = !!bank;
         const gpayNumber = gpayCheck.isSuccess ? (settings.gpayNumber || null) : null;
         const onlineEnabled = !!scannerUrl || hasBankDetails || !!gpayNumber;
+        const gateway = await resolveCheckoutGateway(vendorId, websiteMasterData, companyMasterData, settings);
 
         return common.returnResult(true, 200, 'Payment options fetched successfully', {
             // WebsiteMaster + CompanyMaster entitlement AND the vendor's own CompanySettings switch.
             cod: codCheck.isSuccess && settings.isCODFeatureOn !== false,
+            // Pay through the payment gateway (card / UPI / netbanking on the
+            // gateway's own page) - { key, name } or null.
+            gateway,
             online: onlineEnabled
                 ? {
                     scannerUrl,
@@ -236,16 +334,143 @@ const selectManualTransfer = async (vendorId, userId, orderId, websiteMasterData
     }
 };
 
-// Processes a gateway callback (IPN). Deliberately never trusts the posted
-// payload's own status fields - re-queries the gateway server-to-server via
-// verifyTransaction before marking anything paid. Idempotent: a transaction
-// that isn't still INITIATED is treated as already-processed and returns
-// success without re-applying the result, so a redelivered IPN is a safe
-// no-op instead of double-crediting/erroring the order.
-const handleGatewayCallback = async (vendorId, gatewayKey, rawPayload) => {
+// Moves a transaction out of INITIATED exactly once - two paths (the webhook
+// and the customer's status check) can verify the same attempt at the same
+// time; only the one that wins applies the result to the order.
+const claimTransaction = async (transaction, changes) => {
+    try {
+        const claimed = await PaymentTransaction.findOneAndUpdate(
+            { _id: transaction._id, transactionStatus: PAYMENT_TRANSACTION_STATUSES.INITIATED },
+            { $set: changes },
+            { returnDocument: 'after' }
+        );
+        return claimed;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Asks the gateway what happened to one INITIATED attempt and applies it to
+// the transaction and the order. Never trusts a webhook/redirect payload's
+// own status fields - always the gateway's server-to-server answer.
+// Returns { isPaid, isPending, result } (result = a returnResult for callers
+// that answer with it).
+const applyVerifiedOutcome = async (vendorId, transaction, order, provider, credentials, rawPayload, tranRefHint = null) => {
+    try {
+        // order is passed through so a provider whose amounts come back in
+        // the smallest currency unit (e.g. Stripe's cents, Razorpay's paise)
+        // can convert using this exact order's own currencyDecimalPlaces
+        // snapshot - PayTabs ignores it, since its amounts are already plain decimals.
+        const verifyResult = await provider.verifyTransaction({
+            tranRef: transaction.gatewayTransactionRef || tranRefHint,
+            cartId: transaction.gatewayReferenceId,
+            credentials,
+            order
+        });
+
+        if (!verifyResult.isSuccess) {
+            // Couldn't ask the gateway (outage, timeout) - the attempt stays
+            // open so the next webhook delivery / status check tries again.
+            logger.logInfo(0, 1, 'Payment verification with the gateway failed', { vendorId, transactionId: transaction._id, message: verifyResult.message });
+            return { isPaid: false, isPending: true, result: common.returnResult(false, 502, 'Unable to verify payment with the gateway.') };
+        }
+
+        // Still open at the gateway (Razorpay link not paid yet) - nothing to record.
+        if (!verifyResult.isPaid && verifyResult.isPending) {
+            return { isPaid: false, isPending: true, result: common.returnResult(true, 200, 'Payment not completed yet.') };
+        }
+
+        // Guard against a gateway returning a paid result for the wrong
+        // amount/currency (tampered callback, mismatched profile, etc).
+        if (verifyResult.isPaid && (!isSameAmount(verifyResult.amount, transaction.amount, order.currencyDecimalPlaces) || verifyResult.currencyCode !== transaction.currencyCode)) {
+            const claimed = await claimTransaction(transaction, {
+                transactionStatus: PAYMENT_TRANSACTION_STATUSES.FAILED,
+                failureReason: 'Amount/currency mismatch between transaction and gateway verification.',
+                rawCallbackResponse: rawPayload || verifyResult.raw || null
+            });
+            if (claimed) {
+                order.payment.status = 'FAILED';
+                await order.save();
+                notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+            }
+            logger.logInfo(0, 1, 'Payment amount/currency mismatch detected', { vendorId, orderId: order._id, transactionId: transaction._id });
+            return { isPaid: false, isPending: false, result: common.returnResult(false, 502, 'Payment amount mismatch detected.') };
+        }
+
+        const claimed = await claimTransaction(transaction, verifyResult.isPaid
+            ? { transactionStatus: PAYMENT_TRANSACTION_STATUSES.SUCCESS, rawCallbackResponse: rawPayload || verifyResult.raw || null }
+            : {
+                transactionStatus: PAYMENT_TRANSACTION_STATUSES.FAILED,
+                failureReason: verifyResult.statusMessage || 'Payment not completed.',
+                rawCallbackResponse: rawPayload || verifyResult.raw || null
+            });
+        if (!claimed) {
+            return { isPaid: verifyResult.isPaid, isPending: false, result: common.returnResult(true, 200, 'Callback already processed.') };
+        }
+        transaction.transactionStatus = claimed.transactionStatus;
+
+        if (verifyResult.isPaid) {
+            if (order.payment.status === 'PAID' && order.payment.transactionId && order.payment.transactionId !== verifyResult.transactionRef) {
+                // Paid twice (two attempts both completed) - the first payment
+                // stays on the order; the second must be refunded by the vendor.
+                logger.logWarning('An order was paid twice through the payment gateway', {
+                    additionalData: { vendorId: String(vendorId), orderId: String(order._id), firstPayment: order.payment.transactionId, secondPayment: verifyResult.transactionRef }
+                });
+                return { isPaid: true, isPending: false, result: common.returnResult(true, 200, 'Callback processed successfully.') };
+            }
+            order.payment.status = 'PAID';
+            order.payment.method = PAYMENT_METHODS.ONLINE;
+            order.payment.gateway = transaction.gateway;
+            order.payment.transactionId = verifyResult.transactionRef;
+            order.payment.amount = verifyResult.amount;
+            order.payment.paidAt = new Date();
+        } else if (order.payment.status !== 'PAID') {
+            order.payment.status = 'FAILED';
+        }
+        await order.save();
+        notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+
+        logger.logInfo(1, 0, 'Payment result recorded', { vendorId, orderId: order._id, transactionId: transaction._id, isPaid: verifyResult.isPaid });
+        return { isPaid: verifyResult.isPaid, isPending: false, result: common.returnResult(true, 200, 'Callback processed successfully.') };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Processes a gateway callback (IPN / webhook). Deliberately never trusts the
+// posted payload's own status fields - re-queries the gateway
+// server-to-server via verifyTransaction before marking anything paid.
+// Gateways that sign their webhooks (Razorpay) are checked against the
+// vendor's webhook secret first; an unsigned/forged call changes nothing.
+// Idempotent: a transaction that isn't still INITIATED is treated as
+// already-processed and returns success without re-applying the result, so a
+// redelivered webhook is a safe no-op instead of double-crediting the order.
+// Events the app doesn't use are answered 200 so the gateway stops retrying.
+const handleGatewayCallback = async (vendorId, gatewayKey, rawPayload, rawBody = null, headers = {}) => {
     try {
         const provider = paymentProviderFactory.getProvider(gatewayKey);
-        const { cartId, tranRef } = provider.extractReference(rawPayload);
+        const credentials = await vendorPaymentGatewayCredentialsService.fetchDecryptedCredentials(vendorId, gatewayKey);
+
+        if (typeof provider.verifyWebhookSignature === 'function') {
+            if (!credentials) {
+                return common.returnResult(false, 401, 'No active gateway credentials found for this vendor.');
+            }
+            const signature = provider.verifyWebhookSignature({ rawBody, headers, credentials });
+            if (!signature.isSuccess) {
+                logger.logInfo(0, 1, 'Payment webhook with a bad signature refused', { vendorId, gatewayKey, message: signature.message });
+                return common.returnResult(false, 401, signature.message);
+            }
+        }
+
+        const { cartId, tranRef, isIgnoredEvent, refund } = provider.extractReference(rawPayload);
+
+        if (isIgnoredEvent) {
+            return common.returnResult(true, 200, 'Event ignored.');
+        }
+
+        if (refund) {
+            return await paymentRefundService.handleRefundWebhook(vendorId, gatewayKey, refund, credentials);
+        }
 
         if (!cartId) {
             return common.returnResult(false, 400, 'Missing cart reference in callback payload.');
@@ -261,7 +486,6 @@ const handleGatewayCallback = async (vendorId, gatewayKey, rawPayload) => {
             return common.returnResult(true, 200, 'Callback already processed.');
         }
 
-        const credentials = await vendorPaymentGatewayCredentialsService.fetchDecryptedCredentials(vendorId, gatewayKey);
         if (!credentials) {
             transaction.transactionStatus = PAYMENT_TRANSACTION_STATUSES.FAILED;
             transaction.failureReason = 'No active gateway credentials found for this vendor.';
@@ -277,80 +501,57 @@ const handleGatewayCallback = async (vendorId, gatewayKey, rawPayload) => {
             return common.returnResult(false, 404, 'Order not found for this transaction.');
         }
 
-        // order is passed through so a provider whose amounts come back in
-        // the smallest currency unit (e.g. Stripe's cents) can convert using
-        // this exact order's own currencyDecimalPlaces snapshot - PayTabs
-        // ignores it, since its amounts are already plain decimals.
-        const verifyResult = await provider.verifyTransaction({ tranRef: transaction.gatewayTransactionRef || tranRef, cartId, credentials, order });
-        transaction.rawCallbackResponse = rawPayload;
-
-        if (!verifyResult.isSuccess) {
-            transaction.transactionStatus = PAYMENT_TRANSACTION_STATUSES.FAILED;
-            transaction.failureReason = verifyResult.message || 'Gateway verification failed.';
-            await transaction.save();
-            return common.returnResult(false, 502, 'Unable to verify payment with the gateway.');
-        }
-
-        // Guard against a gateway returning a paid result for the wrong
-        // amount/currency (tampered callback, mismatched profile, etc).
-        if (verifyResult.isPaid && (Number(verifyResult.amount) !== transaction.amount || verifyResult.currencyCode !== transaction.currencyCode)) {
-            transaction.transactionStatus = PAYMENT_TRANSACTION_STATUSES.FAILED;
-            transaction.failureReason = 'Amount/currency mismatch between transaction and gateway verification.';
-            order.payment.status = 'FAILED';
-            await transaction.save();
-            await order.save();
-            notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
-            logger.logInfo(0, 1, 'Payment amount/currency mismatch detected', { vendorId, orderId: order._id, transactionId: transaction._id });
-            return common.returnResult(false, 502, 'Payment amount mismatch detected.');
-        }
-
-        if (verifyResult.isPaid) {
-            transaction.transactionStatus = PAYMENT_TRANSACTION_STATUSES.SUCCESS;
-            order.payment.status = 'PAID';
-            order.payment.transactionId = verifyResult.transactionRef;
-            order.payment.amount = verifyResult.amount;
-            order.payment.paidAt = new Date();
-        } else {
-            transaction.transactionStatus = PAYMENT_TRANSACTION_STATUSES.FAILED;
-            transaction.failureReason = verifyResult.statusMessage || 'Payment not completed.';
-            order.payment.status = 'FAILED';
-        }
-
-        await transaction.save();
-        await order.save();
-        notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
-
-        logger.logInfo(1, 0, 'Payment callback processed', { vendorId, orderId: order._id, transactionId: transaction._id, isPaid: verifyResult.isPaid });
-        return common.returnResult(true, 200, 'Callback processed successfully.');
+        const outcome = await applyVerifiedOutcome(vendorId, transaction, order, provider, credentials, rawPayload, tranRef);
+        return outcome.result;
     } catch (err) {
         throw err;
     }
 };
 
+// The customer's view of an order's payment. An attempt still open is
+// checked with the gateway right here - the customer is usually back from
+// the gateway page before its webhook lands, and a store whose webhook isn't
+// set up still gets the right answer.
 const getPaymentStatus = async (vendorId, userId, orderId) => {
     try {
-        const order = await Order.findOne({ _id: orderId, vendorId, userId, status: { $ne: 'D' } }, 'payment orderNumber grandTotal currencyCode');
+        const order = await Order.findOne({ _id: orderId, vendorId, userId, status: { $ne: 'D' } });
         if (!order) {
             return common.returnResult(false, 404, 'Order not found.');
         }
 
-        const latestTransaction = await PaymentTransaction.findOne({ vendorId, orderId }).sort({ createdAt: -1 });
+        let latestTransaction = await PaymentTransaction.findOne({ vendorId, orderId }).sort({ createdAt: -1 });
 
-        return common.returnResult(true, 200, 'Payment status fetched successfully.', { payment: order.payment, transaction: latestTransaction });
+        if (latestTransaction && latestTransaction.transactionStatus === PAYMENT_TRANSACTION_STATUSES.INITIATED && latestTransaction.gatewayTransactionRef) {
+            const credentials = await vendorPaymentGatewayCredentialsService.fetchDecryptedCredentials(vendorId, latestTransaction.gateway);
+            if (credentials) {
+                const provider = paymentProviderFactory.getProvider(latestTransaction.gateway);
+                await applyVerifiedOutcome(vendorId, latestTransaction, order, provider, credentials, null);
+                latestTransaction = await PaymentTransaction.findById(latestTransaction._id);
+            }
+        }
+
+        const payment = order.toObject().payment;
+        return common.returnResult(true, 200, 'Payment status fetched successfully.', {
+            payment,
+            orderNumber: order.orderNumber,
+            grandTotal: order.grandTotal,
+            currencyCode: order.currencyCode,
+            transaction: latestTransaction
+        });
     } catch (err) {
         throw err;
     }
 };
 
-// Placing an order from checkout needs a way to pay: Cash on Delivery, or
-// the QR / bank details / GPay. With neither, the order is refused (409)
-// instead of being created with no payment method - which the customer took
-// for a COD order. (The storefront never uses the payment gateway at checkout.)
+// Placing an order from checkout needs a way to pay: Cash on Delivery, the
+// QR / bank details / GPay, or the payment gateway. With none, the order is
+// refused (409) instead of being created with no payment method - which the
+// customer took for a COD order.
 const checkCustomerCanPay = async (vendorId, websiteMasterData, companyMasterData, companySettingsData) => {
     try {
         const options = await getCheckoutPaymentOptions(vendorId, websiteMasterData, companyMasterData, companySettingsData);
         if (!options.isSuccess) return options;
-        if (!options.meta.cod && !options.meta.online) {
+        if (!options.meta.cod && !options.meta.online && !options.meta.gateway) {
             return common.returnResult(false, 409, "This store can't take payment right now, so the order can't be placed. Please try again later or report the problem.");
         }
         return common.returnResult(true, 200, 'A payment option is available');
