@@ -20,6 +20,8 @@ const adminPlaceOrderService = require('./adminPlaceOrderService');
 const addressService = require('./addressService');
 const currencyService = require('./currencyService');
 const orderStepService = require('./orderStepService');
+const paymentRefundService = require('./paymentRefundService');
+const { PAYMENT_REFUND_SOURCES } = require('../constants/paymentGatewayConstants');
 const common = require('../utils/common');
 const logger = require('../utils/logger');
 const { RESERVED_STEP_CODES, CLOSED_STEP_CODES, SIDE_STEP_NAMES } = require('../constants/orderStepConstants');
@@ -791,20 +793,45 @@ const rejectOrderByAdmin = async (order, adminUserId, remarks) => {
 // The payment of a rejected/cancelled order was given back to the customer.
 // Nothing else changes - stock, commission and invoice were already settled
 // when the order was closed.
+// Paid through a payment gateway (Razorpay / Stripe / PayTabs): everything
+// still refundable is sent back through that gateway FIRST - if the gateway
+// refuses, the order stays where it is and the admin sees why. Cash on
+// Delivery / bank transfer orders are refunded by hand, as before.
 const refundOrderByAdmin = async (order, adminUserId, remarks) => {
     try {
+        const gatewayRefund = await paymentRefundService.refundThroughGateway({
+            vendorId: order.vendorId,
+            adminUserId,
+            order,
+            source: PAYMENT_REFUND_SOURCES.ORDER,
+            sourceId: order._id,
+            note: remarks || `Refund for order ${order.orderNumber}`
+        });
+        if (!gatewayRefund.isSuccess) {
+            return gatewayRefund;
+        }
+
         const refundedStep = orderStepService.buildSideStep(RESERVED_STEP_CODES.REFUNDED, order.currentStepSequence);
         orderStepService.moveOrderToStep(order, refundedStep, adminUserId, true, remarks);
-        order.payment.status = 'REFUNDED';
-        order.payment.refundedAmount = order.payment.amount || order.grandTotal;
-        order.payment.refundedAt = new Date();
+        if (gatewayRefund.meta.isGatewayRefund) {
+            paymentRefundService.applyRefundToPayment(order, gatewayRefund.meta.amount);
+            order.payment.status = 'REFUNDED';
+        } else {
+            order.payment.status = 'REFUNDED';
+            order.payment.refundedAmount = order.payment.amount || order.grandTotal;
+            order.payment.refundedAt = new Date();
+        }
         order.updatedBy = adminUserId;
 
         const saved = await saveStepChange(order);
         if (!saved) {
+            // The gateway refund (if any) is recorded in PaymentRefund - trying
+            // again finds it there and never refunds twice.
             return common.returnResult(false, 409, STEP_CONFLICT_MESSAGE);
         }
-        return common.returnResult(true, 200, 'Order marked as refunded', { order });
+        return common.returnResult(true, 200, gatewayRefund.meta.isGatewayRefund
+            ? `Order marked as refunded. ${gatewayRefund.message}`
+            : 'Order marked as refunded', { order });
     } catch (err) {
         throw err;
     }

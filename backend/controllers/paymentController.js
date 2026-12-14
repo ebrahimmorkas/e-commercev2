@@ -1,4 +1,5 @@
 const paymentService = require('../services/paymentService');
+const paymentRefundService = require('../services/paymentRefundService');
 const logger = require('../utils/logger.js');
 const common = require('../utils/common.js');
 
@@ -8,7 +9,9 @@ const encodeIfPresent = (id) => (id ? common.encodeId(id) : id);
 // with every ObjectId field encoded.
 const formatTransactionForResponse = (txnDoc) => {
     if (!txnDoc) return txnDoc;
-    const txn = txnDoc.toObject ? txnDoc.toObject() : txnDoc;
+    const txnObject = txnDoc.toObject ? txnDoc.toObject() : txnDoc;
+    // The gateway's raw answers stay on the server - the customer only needs the status.
+    const { rawInitiateResponse, rawCallbackResponse, ...txn } = txnObject;
 
     return {
         ...txn,
@@ -198,7 +201,8 @@ const getPaymentStatus = async (req, res) => {
 const handleGatewayCallback = async (req, res) => {
     const vendorId = req.vendorId;
     try {
-        const result = await paymentService.handleGatewayCallback(vendorId, req.params.gateway, req.body);
+        // rawBody + headers: Razorpay signs the exact raw body (see server.js).
+        const result = await paymentService.handleGatewayCallback(vendorId, req.params.gateway, req.body, req.rawBody || null, req.headers);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -208,7 +212,28 @@ const handleGatewayCallback = async (req, res) => {
     }
 };
 
+// Admin: the gateway refunds of one order (Razorpay / Stripe / PayTabs).
+const getOrderRefundsAdmin = async (req, res) => {
+    const vendorId = req.vendorId;
+    try {
+        const result = await paymentRefundService.fetchRefundsForOrder(vendorId, common.decodeId(req.params.orderId));
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, {
+            refunds: result.meta.refunds.map((refund) => ({
+                ...refund,
+                _id: encodeIfPresent(refund._id),
+                sourceId: encodeIfPresent(refund.sourceId)
+            }))
+        });
+    } catch (error) {
+        logger.logException('paymentController: getOrderRefundsAdmin - Exception while fetching order refunds', { vendorId, error });
+    }
+};
+
 module.exports = {
+    getOrderRefundsAdmin,
     initiateOnlinePayment,
     selectCashOnDelivery,
     getCheckoutPaymentOptions,

@@ -23,6 +23,11 @@ B's own account. The platform never holds a shared/central merchant account.
 |---------|------------|------------------------------|-------------------------------------------------------------|
 | PayTabs | `paytabs`  | Hosted Payment Page (redirect) | `services/providers/payment/paytabsProvider.js` |
 | Stripe  | `stripe`   | Checkout Sessions (redirect)   | `services/providers/payment/stripeProvider.js`  |
+| Razorpay | `razorpay` | Payment Links (redirect), official `razorpay` SDK | `services/providers/payment/razorpayProvider.js` |
+
+**Razorpay is self-service:** the vendor enters and tests their own keys in
+Company Settings > Payment & Bank, and they go live at once. See
+`docs/razorpay.md`, which also documents refunds and the full frontend API.
 
 Adding a new gateway: add its key to `constants/paymentGatewayConstants.js`
 (`PAYMENT_GATEWAYS`), write an adapter implementing the same interface
@@ -135,10 +140,16 @@ placed (regardless of payment method) generates a `CommissionLedgerEntry` -
 bookkeeping only, does not move money. See `services/commissionService.js`
 and `scripts/manageCommissionLedger.js`.
 
+## Refunds
+
+Orders paid through any gateway are refunded through it (order Refund step,
+return Refunded, exchange completed into something cheaper). See "Refunds" in
+`docs/razorpay.md` and `services/paymentRefundService.js`.
+
 ## Known gaps / not yet built
 
-- No refund integration (`OrderReturn`/`OrderExchange` approval doesn't call
-  either gateway's refund API yet).
+- An exchange where the customer owes **more** (`totalPriceDifference > 0`)
+  is still collected by hand.
 - No "mark COD order as paid" endpoint - COD orders stay `payment.status:
   PENDING` indefinitely in this codebase.
 - PayTabs Marketplace/split payments were deliberately NOT used (see

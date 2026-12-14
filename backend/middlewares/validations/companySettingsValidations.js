@@ -246,6 +246,32 @@ const saveEmailAccountSchema = Joi.object({
     fromName: Joi.string().trim().max(100).allow('', null).label('From name')
 });
 
+// PUT /razorpay-account - the vendor's own Razorpay keys. keySecret and
+// webhookSecret may be left empty to keep the saved ones (the service asks
+// for them when nothing is saved, or when the Key ID changed).
+const saveRazorpayAccountSchema = Joi.object({
+    // Razorpay key ids: rzp_test_ / rzp_live_ followed by 14 letters/digits
+    // (length allowed to vary a little in case Razorpay changes it).
+    keyId: Joi.string().trim()
+        .pattern(/^rzp_(test|live)_[A-Za-z0-9]{8,40}$/)
+        .required()
+        .label('Key ID')
+        .messages({ 'string.pattern.base': 'Key ID must look like rzp_test_XXXXXXXXXXXXXX or rzp_live_XXXXXXXXXXXXXX - copy it from Razorpay Dashboard > Account & Settings > API Keys.' }),
+    // Key secrets are 24 letters/digits today.
+    keySecret: Joi.string().trim()
+        .pattern(/^[A-Za-z0-9]{16,64}$/)
+        .allow('', null)
+        .label('Key Secret')
+        .messages({ 'string.pattern.base': 'Key Secret must be the letters and digits shown once by Razorpay when the key was generated.' }),
+    // Chosen by the vendor in the Razorpay Dashboard when adding the webhook.
+    webhookSecret: Joi.string().trim()
+        .min(8).max(256)
+        .pattern(/^\S+$/)
+        .allow('', null)
+        .label('Webhook secret')
+        .messages({ 'string.pattern.base': 'Webhook secret cannot contain spaces.' })
+});
+
 const sendTestEmailSchema = Joi.object({
     to: Joi.string().trim().lowercase().email().allow('', null).label('Send the test to')
 });
@@ -267,6 +293,7 @@ const bankFieldsCountryParamSchema = Joi.object({
 module.exports = {
     bankFieldsCountryParamSchema,
     saveEmailAccountSchema,
+    saveRazorpayAccountSchema,
     sendTestEmailSchema,
     addEmailAttachmentSchema,
     addEmailImageSchema,

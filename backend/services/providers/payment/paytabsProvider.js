@@ -112,10 +112,13 @@ const verifyTransaction = async ({ tranRef, cartId, credentials }) => {
 
         // PayTabs response_status: 'A' = Authorised/Captured (success), others = declined/pending/error.
         const isPaid = raw?.payment_result?.response_status === 'A';
+        // 'P' = pending, 'H' = on hold - not settled either way yet.
+        const isPending = ['P', 'H'].includes(raw?.payment_result?.response_status);
 
         return {
             isSuccess: true,
             isPaid,
+            isPending,
             transactionRef: raw?.tran_ref || tranRef || null,
             amount: raw?.cart_amount,
             currencyCode: raw?.cart_currency,
@@ -137,8 +140,51 @@ const extractReference = (payload) => {
     };
 };
 
+// Sends `amount` of a paid order back to the customer, under the vendor's
+// own PayTabs profile - a "refund" transaction against the original tran_ref
+// (Order.payment.transactionId). cart_id is our idempotencyKey (PayTabs
+// allows 64 chars), so the refund can be found again by it. PayTabs answers
+// at once: 'A' = approved, anything else = refused.
+const refund = async ({ paymentRef, amount, order, credentials, idempotencyKey, note }) => {
+    try {
+        if (!paymentRef) {
+            return { isSuccess: false, message: 'This order has no PayTabs transaction to refund against.' };
+        }
+        const body = {
+            profile_id: credentials.profileId,
+            tran_type: 'refund',
+            tran_class: 'ecom',
+            cart_id: String(idempotencyKey).slice(0, 64),
+            cart_currency: order.currencyCode,
+            cart_amount: Number(amount),
+            cart_description: String(note || `Refund for order ${order.orderNumber}`).slice(0, 128),
+            tran_ref: paymentRef
+        };
+
+        const baseUrl = credentials.baseUrl || defaults.defaultBaseUrl;
+        const response = await fetch(`${baseUrl}${REQUEST_PATH}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': credentials.serverKey
+            },
+            body: JSON.stringify(body)
+        });
+        const raw = await response.json();
+
+        const isApproved = raw?.payment_result?.response_status === 'A';
+        if (!response.ok || !isApproved) {
+            return { isSuccess: false, message: raw?.payment_result?.response_message || raw?.message || 'PayTabs refused the refund.', raw };
+        }
+        return { isSuccess: true, refundStatus: 'PROCESSED', gatewayRefundRef: raw?.tran_ref || null, raw };
+    } catch (err) {
+        throw err;
+    }
+};
+
 module.exports = {
     createSession,
     verifyTransaction,
-    extractReference
+    extractReference,
+    refund
 };

@@ -311,7 +311,8 @@ const getAvailableActions = (order, stepMaster, companySettingsData, companyMast
 
         const actions = [];
         if (isOrderClosed(order)) {
-            if (REFUNDABLE_STEP_CODES.includes(order.currentStepCode) && order.payment?.status === 'PAID') {
+            // PARTIALLY_REFUNDED: part was already given back (a return) - the rest can still be refunded.
+            if (REFUNDABLE_STEP_CODES.includes(order.currentStepCode) && ['PAID', 'PARTIALLY_REFUNDED'].includes(order.payment?.status)) {
                 actions.push({ code: RESERVED_STEP_CODES.REFUNDED, name: 'Mark as Refunded', type: ACTION_TYPES.REFUND });
             }
             const firstStep = getFirstStep(stepMaster);
