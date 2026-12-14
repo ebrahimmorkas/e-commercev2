@@ -15,6 +15,13 @@ const BASE = '/orders';
 /** @returns {Promise<{ orders: Array }>} */
 export const getAllOrdersAdmin = () => apiRequest(`${BASE}/admin`);
 
+/**
+ * Refunds sent back through the payment gateway (Razorpay / Stripe / PayTabs)
+ * for one order - backend/routes/paymentRoutes.js.
+ * @returns {Promise<{ refunds: Array<{ _id: string, source: 'ORDER'|'RETURN'|'EXCHANGE', gateway: string, gatewayRefundRef: string|null, amount: number, currencyCode: string, refundStatus: 'INITIATED'|'PENDING'|'PROCESSED'|'FAILED', failureReason: string|null, createdAt: string }> }>}
+ */
+export const getOrderRefundsAdmin = (orderId) => apiRequest(`/payments/admin/orders/${orderId}/refunds`);
+
 /** @returns {Promise<{ order: Object }>} */
 export const getOrderByIdAdmin = (id) => apiRequest(`${BASE}/admin/${id}`);
 

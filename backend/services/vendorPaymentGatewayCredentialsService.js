@@ -1,5 +1,5 @@
 const VendorPaymentGatewayCredentials = require('../models/VendorPaymentGatewayCredentials');
-const { PAYMENT_GATEWAYS } = require('../constants/paymentGatewayConstants');
+const { PAYMENT_GATEWAYS, SELF_SERVICE_PAYMENT_GATEWAYS } = require('../constants/paymentGatewayConstants');
 const logger = require('../utils/logger');
 const common = require('../utils/common');
 
@@ -13,6 +13,12 @@ const GATEWAYS_REQUIRING_PROFILE_ID = [PAYMENT_GATEWAYS.PAYTABS];
 // they haven't been reconfirmed working yet.
 const saveOrUpdateCredentials = async (vendorId, adminUserId, gateway, data) => {
     try {
+        // Razorpay keys (and the webhook secret every Razorpay webhook is
+        // checked with) are entered by the vendor in Company Settings >
+        // Payment & Bank, where they are tested with Razorpay before saving.
+        if (SELF_SERVICE_PAYMENT_GATEWAYS.includes(gateway)) {
+            return common.returnResult(false, 400, `${gateway} credentials are entered by the vendor in Company Settings > Payment & Bank, not with this script. activate / deactivate / view still work.`);
+        }
         if (!data.serverKey) {
             return common.returnResult(false, 400, 'serverKey is required.');
         }
@@ -67,7 +73,8 @@ const setActive = async (vendorId, adminUserId, gateway, isActive) => {
 // through any controller/API response.
 const fetchDecryptedCredentials = async (vendorId, gateway) => {
     try {
-        const credentials = await VendorPaymentGatewayCredentials.findOne({ vendorId, gateway, isActive: true });
+        // status 'D' = the vendor removed their keys in Company Settings.
+        const credentials = await VendorPaymentGatewayCredentials.findOne({ vendorId, gateway, isActive: true, status: { $ne: 'D' } });
         if (!credentials) {
             return null;
         }
@@ -76,6 +83,7 @@ const fetchDecryptedCredentials = async (vendorId, gateway) => {
             profileId: credentials.profileId,
             serverKey: common.decryptSecret(credentials.encryptedServerKey),
             clientKey: common.decryptSecret(credentials.encryptedClientKey),
+            webhookSecret: credentials.encryptedWebhookSecret ? common.decryptSecret(credentials.encryptedWebhookSecret) : null,
             baseUrl: credentials.baseUrl
         };
     } catch (err) {
@@ -91,8 +99,13 @@ const redact = (credentials) => ({
     profileId: credentials.profileId,
     hasServerKey: !!credentials.encryptedServerKey,
     hasClientKey: !!credentials.encryptedClientKey,
+    hasWebhookSecret: !!credentials.encryptedWebhookSecret,
+    mode: credentials.mode || null,
+    verifiedAt: credentials.verifiedAt || null,
     baseUrl: credentials.baseUrl,
     isActive: credentials.isActive,
+    // 'D' = the vendor removed it from Company Settings.
+    status: credentials.status,
     notes: credentials.notes
 });
 

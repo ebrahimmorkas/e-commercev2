@@ -5,6 +5,7 @@ import theme from '../../Home/theme/theme';
 const METHODS = {
   COD: 'COD',
   ONLINE: 'ONLINE',
+  GATEWAY: 'GATEWAY',
 };
 
 /**
@@ -16,14 +17,16 @@ const METHODS = {
  * @param {boolean} props.isOpen
  * @param {boolean} props.codEnabled
  * @param {boolean} props.onlineEnabled
+ * @param {{ key: string, name: string }|null} [props.gateway] - pay on the gateway's page (e.g. Razorpay)
  * @param {boolean} props.placing - The order is being placed.
  * @param {string} [props.error]
  * @param {Function} props.onClose
- * @param {Function} props.onConfirm - Called with 'COD' or 'ONLINE'.
+ * @param {Function} props.onConfirm - Called with 'COD', 'ONLINE' (QR / bank transfer) or 'GATEWAY'.
  */
-const PaymentMethodModal = ({ isOpen, codEnabled, onlineEnabled, placing = false, error = '', onClose, onConfirm }) => {
+const PaymentMethodModal = ({ isOpen, codEnabled, onlineEnabled, gateway = null, placing = false, error = '', onClose, onConfirm }) => {
   // Only one choice offered: it is already the answer.
-  const only = codEnabled && !onlineEnabled ? METHODS.COD : onlineEnabled && !codEnabled ? METHODS.ONLINE : null;
+  const offered = [codEnabled && METHODS.COD, gateway && METHODS.GATEWAY, onlineEnabled && METHODS.ONLINE].filter(Boolean);
+  const only = offered.length === 1 ? offered[0] : null;
   const [picked, setPicked] = useState(null);
   const method = only || picked;
 
@@ -74,7 +77,7 @@ const PaymentMethodModal = ({ isOpen, codEnabled, onlineEnabled, placing = false
             disabled={!method || placing}
             className={`px-5 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60 ${theme.card.button}`}
           >
-            {placing ? 'Placing order...' : 'Confirm Order'}
+            {placing ? 'Placing order...' : method === METHODS.GATEWAY ? 'Confirm and Pay' : 'Confirm Order'}
           </button>
         </div>
       }
@@ -85,6 +88,7 @@ const PaymentMethodModal = ({ isOpen, codEnabled, onlineEnabled, placing = false
             {error}
           </div>
         )}
+        {gateway && option(METHODS.GATEWAY, 'Pay online now', `Card, UPI, netbanking or wallet - you'll pay securely on ${gateway.name}.`)}
         {codEnabled && option(METHODS.COD, 'Cash on Delivery', 'Pay in cash when your order is delivered.')}
         {onlineEnabled && option(METHODS.ONLINE, 'Pay online (QR / bank transfer)', 'Scan the QR or transfer to our bank account, then tell us on WhatsApp.')}
       </div>

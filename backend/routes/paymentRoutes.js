@@ -51,6 +51,16 @@ router.get(
     paymentController.getPaymentStatus
 );
 
+// --- Admin routes ---
+// The gateway refunds (Razorpay / Stripe / PayTabs) of one order.
+router.get(
+    '/admin/orders/:orderId/refunds',
+    ...vendorContext,
+    authorize('admin'),
+    validate(orderIdParamSchema, 'params'),
+    paymentController.getOrderRefundsAdmin
+);
+
 // --- Gateway webhook (server-to-server, no authenticate/authorize - the
 // gateway itself is the caller, not a logged-in user) ---
 router.post(

@@ -56,12 +56,33 @@ const vendorPaymentGatewayCredentialsSchema = new mongoose.Schema({
         trim: true,
         default: null
     },
-    // Admin-controlled go-live switch - stays false until the platform owner
-    // has actually confirmed these credentials work (e.g. a real sandbox/
-    // live test transaction), same gating role onboardingStatus played in
-    // the earlier marketplace design. paymentService.initiateOnlinePayment
-    // refuses to process a payment for a vendor whose credentials aren't
-    // active yet.
+    // Secret the gateway signs its webhooks with (Razorpay: the "Secret" the
+    // vendor typed when adding the webhook in their own Razorpay Dashboard).
+    // Every Razorpay webhook is refused unless its X-Razorpay-Signature
+    // matches. Encrypted like serverKey. Not used by PayTabs/Stripe.
+    encryptedWebhookSecret: {
+        type: String,
+        default: null
+    },
+    // Razorpay only: 'test' or 'live', read from the key id prefix
+    // (rzp_test_ / rzp_live_) so Company Settings can show which one is in use.
+    mode: {
+        type: String,
+        enum: ['test', 'live', null],
+        default: null
+    },
+    // When the gateway last accepted these credentials (the test call made on
+    // save from Company Settings). null for script-entered credentials.
+    verifiedAt: {
+        type: Date,
+        default: null
+    },
+    // Go-live switch. Script-entered gateways (PayTabs/Stripe) stay false
+    // until the platform owner confirms a test payment works. Self-service
+    // gateways (Razorpay, see SELF_SERVICE_PAYMENT_GATEWAYS) are set true as
+    // soon as the gateway accepts the keys on save from Company Settings.
+    // paymentService.initiateOnlinePayment refuses to process a payment for
+    // a vendor whose credentials aren't active yet.
     isActive: {
         type: Boolean,
         default: false

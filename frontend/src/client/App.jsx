@@ -15,6 +15,7 @@ import AuthModal from './features/auth/components/AuthModal';
 import CheckoutPage from './features/orders/pages/CheckoutPage';
 import OrdersPage from './features/orders/pages/OrdersPage';
 import OrderDetailPage from './features/orders/pages/OrderDetailPage';
+import PaymentResultPage from './features/orders/pages/PaymentResultPage';
 import AddressesPage from './features/address/pages/AddressesPage';
 import PrivacySettingsPage from './features/consent/pages/PrivacySettingsPage';
 import UnsubscribePage from './features/consent/pages/UnsubscribePage';
@@ -76,6 +77,10 @@ const parseRoute = () => {
   }
   if (path === '/cart') return { type: 'cart' };
   if (path === '/checkout') return { type: 'checkout' };
+  // Where the payment gateway (Razorpay) sends the customer back to after paying.
+  if (path === '/checkout/payment-result') {
+    return { type: 'payment-result', orderId: new URLSearchParams(window.location.search).get('orderId') };
+  }
   if (path === '/orders') return { type: 'orders' };
   if (path === '/addresses') return { type: 'addresses' };
   if (path === '/privacy-settings') return { type: 'privacy-settings' };
@@ -242,7 +247,7 @@ const ClientApp = () => {
   const handleLogout = () => {
     logout();
     setDeliveryAddressId(null);
-    if (route.type === 'checkout' || route.type === 'orders' || route.type === 'order-detail' || route.type === 'addresses' || route.type === 'privacy-settings')
+    if (['checkout', 'orders', 'order-detail', 'addresses', 'privacy-settings', 'payment-result'].includes(route.type))
       goHome();
   };
 
@@ -451,7 +456,8 @@ const ClientApp = () => {
           route.type === 'orders' ||
           route.type === 'order-detail' ||
           route.type === 'addresses' ||
-          route.type === 'privacy-settings') &&
+          route.type === 'privacy-settings' ||
+          route.type === 'payment-result') &&
           !isAuthenticated && (
             <SignInGate onBack={goHome} onSignIn={() => setAuthModalOpen(true)} />
           )}
@@ -473,6 +479,9 @@ const ClientApp = () => {
         {route.type === 'privacy-settings' && isAuthenticated && <PrivacySettingsPage onBack={goHome} />}
         {route.type === 'unsubscribe' && (
           <UnsubscribePage token={route.token} onGoHome={goHome} onOpenPreferences={isAuthenticated ? openPrivacySettings : undefined} />
+        )}
+        {route.type === 'payment-result' && isAuthenticated && (
+          <PaymentResultPage orderId={route.orderId} onViewOrder={openOrderDetail} onGoHome={goHome} />
         )}
         {route.type === 'order-detail' && isAuthenticated && (
           <OrderDetailPage orderId={route.id} onBack={openOrders} onGoHome={goHome} onOpenProduct={openProduct} />

@@ -1,4 +1,5 @@
 import Switch from '../../../../components/common/Switch';
+import RazorpayAccountSection from './RazorpayAccountSection';
 import InputField from '../../../../components/common/InputField';
 import Dropdown from '../../../../components/common/DropDown';
 import FileUpload from '../../../../components/common/FileUpload';
@@ -120,7 +121,7 @@ const BankFieldInput = ({ field, value, error, onChange }) => {
  * @param {{ country: Object|null, fields: Array<Object>, loading: boolean, error: string }} props.bankFields - useBankFields
  * @param {Object} [props.bankErrors] - { [fieldKey]: message }
  */
-const PaymentBankSection = ({ draft, onChange, companyMaster, bankFields, bankErrors = {} }) => {
+const PaymentBankSection = ({ draft, onChange, companyMaster, bankFields, bankErrors = {}, settingsExist = false }) => {
   const set = (patch) => onChange(patch);
 
   const bankTransferEnabled = !!companyMaster?.showPaymentQRCodeAndBankDetails;
@@ -192,6 +193,9 @@ const PaymentBankSection = ({ draft, onChange, companyMaster, bankFields, bankEr
           color={theme.switch.color}
         />
       </div>
+
+      {/* Hidden unless the platform gave this store online payment through Razorpay. */}
+      <RazorpayAccountSection exists={settingsExist} />
 
       <div>
         <Switch

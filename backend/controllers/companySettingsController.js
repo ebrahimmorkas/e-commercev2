@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const companySettingsService = require('../services/companySettingsService');
 const bankFieldTemplateService = require('../services/bankFieldTemplateService');
 const blogService = require('../services/blogService');
+const razorpayAccountService = require('../services/razorpayAccountService');
 const logger = require('../utils/logger.js');
 const common = require('../utils/common.js');
 
@@ -529,7 +530,51 @@ const sendTestEmail = async (req, res) => {
   }
 };
 
+// --- Payment & Bank tab: the vendor's own Razorpay account -------------------
+
+const getRazorpayAccount = async (req, res) => {
+  const vendorId = req.vendorId;
+  try {
+    const result = await razorpayAccountService.fetchRazorpayAccount(vendorId, req.vendorData?.domain, req.websiteMasterData, req.companyMasterData);
+    if (!result.isSuccess) {
+      return common.sendError(res, result.statusCode, result.message);
+    }
+    return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+  } catch (error) {
+    logger.logException('companySettingsController: getRazorpayAccount - Exception while fetching the Razorpay account', { vendorId, error });
+  }
+};
+
+const saveRazorpayAccount = async (req, res) => {
+  const vendorId = req.vendorId;
+  try {
+    const result = await razorpayAccountService.saveRazorpayAccount(vendorId, req.user._id, req.vendorData?.domain, req.body, req.websiteMasterData, req.companyMasterData);
+    if (!result.isSuccess) {
+      return common.sendError(res, result.statusCode, result.message);
+    }
+    return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+  } catch (error) {
+    logger.logException('companySettingsController: saveRazorpayAccount - Exception while saving the Razorpay account', { vendorId, error });
+  }
+};
+
+const removeRazorpayAccount = async (req, res) => {
+  const vendorId = req.vendorId;
+  try {
+    const result = await razorpayAccountService.removeRazorpayAccount(vendorId, req.user._id, req.vendorData?.domain, req.websiteMasterData, req.companyMasterData);
+    if (!result.isSuccess) {
+      return common.sendError(res, result.statusCode, result.message);
+    }
+    return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+  } catch (error) {
+    logger.logException('companySettingsController: removeRazorpayAccount - Exception while removing the Razorpay account', { vendorId, error });
+  }
+};
+
 module.exports = {
+  getRazorpayAccount,
+  saveRazorpayAccount,
+  removeRazorpayAccount,
   addCatalogue,
   removeCatalogue,
   downloadCatalogue,

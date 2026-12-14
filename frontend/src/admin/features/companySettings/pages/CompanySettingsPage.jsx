@@ -176,7 +176,7 @@ const CompanySettingsPage = () => {
     { key: 'storefront', label: 'Storefront', content: <StorefrontSection {...sectionProps} companyMaster={companyMaster} catalogues={settings?.catalogues || []} settingsExist={exists} /> },
     { key: 'product', label: 'Product', content: <ProductSection {...sectionProps} errors={formErrors} isLowStockAlertOn={isLowStockAlertOn} isProductVideoOn={isProductVideoOn} /> },
     { key: 'cartOrder', label: 'Cart & Order', content: <CartOrderSection {...sectionProps} orderSteps={orderSteps} companyMaster={companyMaster} /> },
-    { key: 'payment', label: 'Payment & Bank', content: <PaymentBankSection {...sectionProps} companyMaster={companyMaster} bankFields={bankFields} bankErrors={formErrors.bank} /> },
+    { key: 'payment', label: 'Payment & Bank', content: <PaymentBankSection {...sectionProps} companyMaster={companyMaster} bankFields={bankFields} bankErrors={formErrors.bank} settingsExist={exists} /> },
     // Email and its Discount/Free Cash email settings only while email is on
     // for the account (the master isSendingEmailFeatureOn switch).
     ...(isEmailOn

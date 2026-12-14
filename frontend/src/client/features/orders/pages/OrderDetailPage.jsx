@@ -8,7 +8,7 @@ import { useInvoiceDownload } from '../../../../hooks/useInvoiceDownload';
 import { downloadMyInvoice, downloadMyCreditNote } from '../api/ordersApi';
 import { useOrder } from '../hooks/useOrder';
 import { usePaymentOptions } from '../hooks/usePaymentOptions';
-import { selectManualTransfer } from '../api/paymentApi';
+import { selectManualTransfer, initiateOnlinePayment } from '../api/paymentApi';
 import BankTransferModal from '../components/BankTransferModal';
 import { useAuth } from '../../auth/hooks/useAuth';
 import OrderStatusTimeline from '../components/OrderStatusTimeline';
@@ -61,6 +61,8 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome, onOpenProduct }) => {
   // The payment choices stay on the order until the store marks it paid.
   const { options: paymentOptions } = usePaymentOptions();
   const [payOpen, setPayOpen] = useState(false);
+  // On its way to the payment gateway's page.
+  const [startingGatewayPayment, setStartingGatewayPayment] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [cancelError, setCancelError] = useState('');
@@ -82,6 +84,20 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome, onOpenProduct }) => {
       await selectManualTransfer(order._id).then(reload).catch(() => {});
     }
     setPayOpen(true);
+  };
+
+  // Pay through the payment gateway (e.g. Razorpay) - the gateway brings the
+  // customer back to /checkout/payment-result.
+  const handlePayWithGateway = async () => {
+    setStartingGatewayPayment(true);
+    try {
+      const { redirectUrl } = await initiateOnlinePayment(order._id);
+      window.location.assign(redirectUrl);
+    } catch (err) {
+      setStartingGatewayPayment(false);
+      toast.error(err.message || 'Could not start the payment. Please try again.');
+      reload();
+    }
   };
 
   const handleCancelSubmit = async (e) => {
@@ -126,6 +142,13 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome, onOpenProduct }) => {
     order.payment?.status !== 'PAID' &&
     !order.cancelledAt &&
     !order.shippingPriceBreakdown?.isShippingPending;
+  // Same rules, through the payment gateway. Not on an order already refunded.
+  const gateway = paymentOptions?.gateway || null;
+  const canPayWithGateway =
+    !!gateway &&
+    !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.payment?.status) &&
+    !order.cancelledAt &&
+    !order.shippingPriceBreakdown?.isShippingPending;
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
@@ -162,6 +185,16 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome, onOpenProduct }) => {
               className="px-4 py-2 rounded-full text-sm font-semibold cursor-pointer border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {downloadingCreditNote ? 'Preparing credit note...' : 'Download credit note'}
+            </button>
+          )}
+          {canPayWithGateway && (
+            <button
+              type="button"
+              onClick={handlePayWithGateway}
+              disabled={startingGatewayPayment}
+              className="px-4 py-2 rounded-full text-sm font-semibold cursor-pointer text-white bg-emerald-600 hover:bg-emerald-700 transition-colors duration-150 disabled:opacity-60"
+            >
+              {startingGatewayPayment ? 'Opening payment...' : `Pay with ${gateway.name}`}
             </button>
           )}
           {canPayNow && (

@@ -8,7 +8,8 @@
 // VALID_PAYMENT_GATEWAYS below.
 const PAYMENT_GATEWAYS = {
     PAYTABS: 'paytabs',
-    STRIPE: 'stripe'
+    STRIPE: 'stripe',
+    RAZORPAY: 'razorpay'
 };
 
 const VALID_PAYMENT_GATEWAYS = Object.values(PAYMENT_GATEWAYS);
@@ -34,8 +35,58 @@ const PAYMENT_TRANSACTION_STATUSES = {
 
 const VALID_PAYMENT_TRANSACTION_STATUSES = Object.values(PAYMENT_TRANSACTION_STATUSES);
 
+// Gateways whose credentials the VENDOR enters themselves from Company
+// Settings (checked against the gateway with a test call, live at once).
+// The others are still entered by the platform owner through
+// scripts/manageVendorPaymentGatewayCredentials.js.
+const SELF_SERVICE_PAYMENT_GATEWAYS = [PAYMENT_GATEWAYS.RAZORPAY];
+
+// A Razorpay Payment Link stays payable for this long. Razorpay refuses an
+// expiry less than 15 minutes ahead.
+const RAZORPAY_PAYMENT_LINK_EXPIRY_MINUTES = 30;
+
+// Razorpay webhook events this app acts on - every other event is answered
+// 200 and ignored, so Razorpay never retries it or disables the webhook.
+const RAZORPAY_WEBHOOK_EVENTS = {
+    PAYMENT_LINK_PAID: 'payment_link.paid',
+    PAYMENT_LINK_EXPIRED: 'payment_link.expired',
+    PAYMENT_LINK_CANCELLED: 'payment_link.cancelled',
+    REFUND_PROCESSED: 'refund.processed',
+    REFUND_FAILED: 'refund.failed'
+};
+
+// One PaymentRefund per money-back given through a gateway.
+const PAYMENT_REFUND_STATUSES = {
+    // Created before the gateway is called - a crash between the two leaves
+    // this behind, and a retry of the same refund then waits for an admin
+    // instead of refunding twice.
+    INITIATED: 'INITIATED',
+    // The gateway accepted it and is still sending the money (Razorpay).
+    PENDING: 'PENDING',
+    PROCESSED: 'PROCESSED',
+    FAILED: 'FAILED'
+};
+
+const VALID_PAYMENT_REFUND_STATUSES = Object.values(PAYMENT_REFUND_STATUSES);
+
+// What the refund is for - with sourceId, decides the idempotency key.
+const PAYMENT_REFUND_SOURCES = {
+    ORDER: 'ORDER',
+    RETURN: 'RETURN',
+    EXCHANGE: 'EXCHANGE'
+};
+
+const VALID_PAYMENT_REFUND_SOURCES = Object.values(PAYMENT_REFUND_SOURCES);
+
 module.exports = {
     PAYMENT_GATEWAYS,
+    SELF_SERVICE_PAYMENT_GATEWAYS,
+    RAZORPAY_PAYMENT_LINK_EXPIRY_MINUTES,
+    RAZORPAY_WEBHOOK_EVENTS,
+    PAYMENT_REFUND_STATUSES,
+    VALID_PAYMENT_REFUND_STATUSES,
+    PAYMENT_REFUND_SOURCES,
+    VALID_PAYMENT_REFUND_SOURCES,
     VALID_PAYMENT_GATEWAYS,
     PAYMENT_METHODS,
     VALID_PAYMENT_METHODS,
