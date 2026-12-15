@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import theme from '../../Home/theme/theme';
 import { useStorefrontProductDetail } from '../hooks/useStorefrontProductDetail';
 import { useRecommendedProducts } from '../hooks/useRecommendedProducts';
@@ -10,6 +10,8 @@ import { useCurrency } from '../../../currency/useCurrency';
 import { resolveBulkPrice } from '../utils/bulkTier';
 import { buildSizeGallery } from '../utils/shapeProduct';
 import { useSwipe } from '../hooks/useSwipe';
+import { useHoverZoom } from '../hooks/useHoverZoom';
+import ImageViewer from '../components/ImageViewer';
 import { useReviewSettings } from '../../reviews/hooks/useReviewSettings';
 import ProductReviewsSection from '../../reviews/components/ProductReviewsSection';
 import { StarRating } from '../../reviews/components/StarRating';
@@ -146,7 +148,7 @@ const ProductDetailPage = ({
   // The gallery item on show is tracked by its url (an image and a video never share one).
   const activeItemType = gallery.find((item) => item.url === activeImage)?.type || 'image';
 
-  // Previous / next gallery item (wraps around) - swipe/drag, arrow buttons and ←/→ keys.
+  // Previous / next gallery item (wraps around) - swipe/drag and ←/→ keys.
   const showRelative = useCallback(
     (step) => {
       if (gallery.length < 2) return;
@@ -159,6 +161,28 @@ const ProductDetailPage = ({
   );
 
   const { slideRef, stepWithSlide, swipeHandlers } = useSwipe(showRelative, gallery.length > 1);
+
+  // Hover zoom (mouse only): a lens over the image and a magnified pane beside it.
+  const { zoom, zoomHandlers } = useHoverZoom(!!activeImage && !imageBroken && activeItemType === 'image');
+
+  const selectGalleryItem = (url) => {
+    if (url === activeImage) return;
+    setActiveImage(url);
+    setImageBroken(false);
+  };
+
+  // Touch screens: tapping the picture (a tap, not a swipe) opens it full screen.
+  const [isViewerOpen, setIsViewerOpen] = useState(false);
+  const closeViewer = useCallback(() => setIsViewerOpen(false), []);
+  const tapStart = useRef(null);
+  const handleFrameClick = (e) => {
+    const start = tapStart.current;
+    tapStart.current = null;
+    if (!start || e.target.closest('button') || e.target.tagName === 'VIDEO') return;
+    if (Math.abs(e.clientX - start.x) > 8 || Math.abs(e.clientY - start.y) > 8) return;
+    if (!window.matchMedia('(hover: none), (pointer: coarse)').matches) return;
+    if (activeImage && !imageBroken && activeItemType === 'image') setIsViewerOpen(true);
+  };
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -218,33 +242,23 @@ const ProductDetailPage = ({
       </button>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-        <div>
+        <div className="relative">
           <div
             {...swipeHandlers}
+            onPointerDown={(e) => {
+              tapStart.current = { x: e.clientX, y: e.clientY };
+              swipeHandlers.onPointerDown(e);
+            }}
+            onClick={handleFrameClick}
+            onPointerMove={(e) => {
+              swipeHandlers.onPointerMove(e);
+              zoomHandlers.onPointerMove(e);
+            }}
+            onPointerLeave={zoomHandlers.onPointerLeave}
             className={`relative aspect-square overflow-hidden rounded-xl select-none [touch-action:pan-y_pinch-zoom] ${
-              gallery.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+              zoom ? 'cursor-crosshair' : gallery.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
             } ${theme.card.imageBackground}`}
           >
-            {gallery.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  aria-label="Previous image"
-                  onClick={() => stepWithSlide(-1)}
-                  className="absolute left-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 flex items-center justify-center rounded-full bg-white/80 hover:bg-white text-slate-800 shadow cursor-pointer"
-                >
-                  <svg viewBox="0 0 20 20" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12.5 4.5 7 10l5.5 5.5" /></svg>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next image"
-                  onClick={() => stepWithSlide(1)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 flex items-center justify-center rounded-full bg-white/80 hover:bg-white text-slate-800 shadow cursor-pointer"
-                >
-                  <svg viewBox="0 0 20 20" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.5 4.5 13 10l-5.5 5.5" /></svg>
-                </button>
-              </>
-            )}
             <div ref={slideRef} className="w-full h-full flex items-center justify-center">
               {activeImage && !imageBroken && activeItemType === 'video' ? (
                 // Browsers only autoplay muted videos, so an autoplaying one starts muted.
@@ -264,6 +278,7 @@ const ProductDetailPage = ({
                   src={activeImage}
                   alt={product.name}
                   draggable={false}
+                  data-zoomable
                   onError={() => setImageBroken(true)}
                   className="w-full h-full object-contain"
                 />
@@ -273,7 +288,39 @@ const ProductDetailPage = ({
                 </span>
               )}
             </div>
+            {zoom && (
+              <div
+                aria-hidden="true"
+                className="absolute z-10 pointer-events-none border border-slate-400/70 bg-white/35"
+                style={{ left: zoom.lens.left, top: zoom.lens.top, width: zoom.lens.width, height: zoom.lens.height }}
+              />
+            )}
           </div>
+          {isViewerOpen && (
+            <ImageViewer
+              gallery={gallery}
+              activeUrl={activeImage}
+              alt={product.name}
+              onSelect={selectGalleryItem}
+              onStep={showRelative}
+              onClose={closeViewer}
+            />
+          )}
+          {/* The magnified view sits over the product details column, level with the image (desktop only). */}
+          {zoom && (
+            <div
+              aria-hidden="true"
+              className="hidden md:block absolute top-0 z-30 pointer-events-none rounded-xl border border-slate-200 bg-white bg-no-repeat shadow-xl"
+              style={{
+                left: 'calc(100% + 2.5rem)',
+                width: zoom.pane.width,
+                height: zoom.pane.height,
+                backgroundImage: `url("${String(activeImage).replace(/"/g, '%22')}")`,
+                backgroundSize: `${zoom.background.width}px ${zoom.background.height}px`,
+                backgroundPosition: `${zoom.background.x}px ${zoom.background.y}px`,
+              }}
+            />
+          )}
           {gallery.length > 1 && (
             <div className="mt-3 flex gap-2 flex-wrap">
               {gallery.map((item, i) => (
@@ -281,10 +328,9 @@ const ProductDetailPage = ({
                   key={i}
                   type="button"
                   aria-label={item.type === 'video' ? 'Play video' : 'Show image'}
-                  onClick={() => {
-                    setActiveImage(item.url);
-                    setImageBroken(false);
-                  }}
+                  // Pointing at a thumbnail shows it straight away (mouse); a click/tap still works.
+                  onMouseEnter={() => selectGalleryItem(item.url)}
+                  onClick={() => selectGalleryItem(item.url)}
                   className={`relative w-16 h-16 rounded-lg overflow-hidden border-2 cursor-pointer ${
                     activeImage === item.url ? 'border-amber-500' : 'border-transparent'
                   } ${theme.card.imageBackground}`}

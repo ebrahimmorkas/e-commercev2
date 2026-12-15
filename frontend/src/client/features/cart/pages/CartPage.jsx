@@ -22,36 +22,48 @@ import { useCurrency } from '../../../currency/useCurrency';
 // labelValue (LABEL-type sizes only; null for MEASURABLE-type).
 const formatSize = (item) => (item.labelValue ? `${item.sizeName}: ${item.labelValue}` : item.sizeName);
 
-// Stacks (name+details, then controls) on narrow screens where a single
-// row can't fit product info + stepper + total + remove without wrapping
-// text mid-word; reverts to one row from `sm` up.
 const CartLineItem = ({ item, image, onIncrement, onDecrement, onSetQuantity, onRemove }) => {
   // unitPrice/originalUnitPrice are in the store currency.
   const { formatMoney } = useCurrency();
   return (
-  <div className={`flex flex-col sm:flex-row sm:items-center gap-3 py-4 border-b last:border-b-0 ${theme.card.border}`}>
-    {/* Fit, not crop (same as the product cards); an empty box holds the place until the picture arrives. */}
-    <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
-      {image && <img src={image} alt={item.productName} loading="lazy" className="h-full w-full object-contain" />}
-    </div>
-    <div className="min-w-0 flex-1">
-      <h3 className={`text-sm font-semibold truncate ${theme.card.name}`}>{item.productName}</h3>
-      <p className="mt-0.5 text-xs text-slate-500 truncate">
-        {item.variantName} · {formatSize(item)}
-      </p>
-      <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm">
-        <span className={`font-bold ${theme.card.price}`}>{formatMoney(item.unitPrice)}</span>
-        {item.isBulkPriceApplied && item.originalUnitPrice > item.unitPrice && (
-          <>
-            <span className="text-xs text-slate-400 line-through">{formatMoney(item.originalUnitPrice)}</span>
-            <span className="text-xs font-semibold text-emerald-600">Bulk price</span>
-          </>
-        )}
-      </p>
+  <div className={`overflow-hidden rounded-xl border ${theme.card.background} ${theme.card.border}`}>
+    <div className="flex items-start gap-3 p-3 sm:p-4">
+      {/* Fit, not crop (same as the product cards); an empty box holds the place until the picture arrives. */}
+      <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+        {image && <img src={image} alt={item.productName} loading="lazy" className="h-full w-full object-contain" />}
+      </div>
+      <div className="min-w-0 flex-1">
+        <h3 className={`text-sm font-semibold truncate ${theme.card.name}`}>{item.productName}</h3>
+        <p className="mt-0.5 text-xs text-slate-500 truncate">
+          {item.variantName} · {formatSize(item)}
+        </p>
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm wrap-anywhere">
+          <span className={`font-bold ${theme.card.price}`}>{formatMoney(item.unitPrice)}</span>
+          {item.isBulkPriceApplied && item.originalUnitPrice > item.unitPrice && (
+            <>
+              <span className="text-xs text-slate-400 line-through">{formatMoney(item.originalUnitPrice)}</span>
+              <span className="text-xs font-semibold text-emerald-600">Bulk price</span>
+            </>
+          )}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => onRemove(item.sizeId)}
+        aria-label={`Remove ${item.productName} from cart`}
+        className="shrink-0 p-2 -mt-1 -mr-1 rounded-full text-slate-400 hover:text-red-500 hover:bg-red-50 cursor-pointer transition-colors duration-150"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="w-4 h-4">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>
     </div>
 
-    <div className="flex items-center justify-between sm:justify-end gap-3 sm:shrink-0">
-      <div className="shrink-0">
+    {/* Quantity and total have their own strip; the total wraps below the
+        quantity when it is too long, so no amount can cover a control. */}
+    <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-slate-50 px-3 py-2.5 sm:px-4 ${theme.card.border}`}>
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="text-xs font-medium text-slate-500">Qty</span>
         <QuantityStepper
           quantity={item.quantity}
           inStock
@@ -60,25 +72,12 @@ const CartLineItem = ({ item, image, onIncrement, onDecrement, onSetQuantity, on
           onSetQuantity={(quantity) => onSetQuantity?.(item.sizeId, quantity)}
         />
       </div>
-
-      <span className="w-14 shrink-0 text-right text-sm font-bold text-slate-900">
-        {formatMoney(item.unitPrice * item.quantity)}
-      </span>
-
-      <button
-        type="button"
-        onClick={() => onRemove(item.sizeId)}
-        aria-label={`Remove ${item.productName} from cart`}
-        className="shrink-0 p-2 -m-2 rounded-full text-slate-400 hover:text-red-500 hover:bg-red-50 cursor-pointer transition-colors duration-150"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-          <path d="M3 6h18" />
-          <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-          <path d="M10 11v6" />
-          <path d="M14 11v6" />
-        </svg>
-      </button>
+      <p className="ml-auto flex min-w-0 flex-wrap items-baseline justify-end gap-x-2 text-right">
+        <span className="text-xs font-medium text-slate-500">Total</span>
+        <span className="min-w-0 text-base font-bold text-slate-900 wrap-anywhere">
+          {formatMoney(item.unitPrice * item.quantity)}
+        </span>
+      </p>
     </div>
   </div>
   );
@@ -247,7 +246,7 @@ const CartPage = ({
 
       {!loading && !error && lineItems.length > 0 && (
         <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
-          <div className={`md:col-span-2 rounded-xl border px-3 sm:px-4 ${theme.card.background} ${theme.card.border}`}>
+          <div className="h-fit min-w-0 md:col-span-2 space-y-3">
             {lineItems.map((item) => (
               <CartLineItem
                 key={item.sizeId}
@@ -261,7 +260,7 @@ const CartPage = ({
             ))}
           </div>
 
-          <div className="h-fit space-y-4">
+          <div className="h-fit min-w-0 space-y-4">
             <DiscountPanel
               key={`${discounts.info ? 'loaded' : 'loading'}|${appliedDiscounts.map((d) => `${d.discountId}:${d.discountAmount}`).join(',')}|${(discounts.info?.discounts || []).filter((d) => !d.isLocked).map((d) => d.discountId).join(',')}`}
               info={discounts.info}
@@ -286,14 +285,14 @@ const CartPage = ({
             />
             <div className={`rounded-xl border p-4 sm:p-5 ${theme.card.background} ${theme.card.border}`}>
               <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Order Summary</h2>
-              <div className="mt-4 flex justify-between text-sm text-slate-600">
+              <div className="mt-4 flex flex-wrap justify-between gap-x-3 text-sm text-slate-600">
                 <span>Items ({itemCount})</span>
-                <span>{formatMoney(subtotal)}</span>
+                <span className="ml-auto min-w-0 wrap-anywhere">{formatMoney(subtotal)}</span>
               </div>
               {shippingEstimate && (
-                <div className="mt-2 flex justify-between text-sm text-slate-600">
+                <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm text-slate-600">
                   <span>Shipping</span>
-                  <span>{formatShippingEstimate(shippingEstimate, formatMoney)}</span>
+                  <span className="ml-auto min-w-0 wrap-anywhere">{formatShippingEstimate(shippingEstimate, formatMoney)}</span>
                 </div>
               )}
               {shippingEstimate?.isShippingPending && (
@@ -304,20 +303,20 @@ const CartPage = ({
               )}
               <TaxEstimateRows estimate={taxEstimate} formatMoney={formatMoney} />
               {discountDeduction > 0 && (
-                <div className="mt-2 flex justify-between text-sm text-emerald-600">
+                <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm text-emerald-600">
                   <span>Discount</span>
-                  <span>− {formatMoney(discountDeduction)}</span>
+                  <span className="ml-auto min-w-0 wrap-anywhere">− {formatMoney(discountDeduction)}</span>
                 </div>
               )}
               {freeCashDeduction > 0 && (
-                <div className="mt-2 flex justify-between text-sm text-emerald-600">
+                <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm text-emerald-600">
                   <span>Free Cash</span>
-                  <span>− {formatMoney(freeCashDeduction)}</span>
+                  <span className="ml-auto min-w-0 wrap-anywhere">− {formatMoney(freeCashDeduction)}</span>
                 </div>
               )}
-              <div className="mt-2 pt-3 border-t border-slate-200 flex justify-between text-base font-bold text-slate-900">
+              <div className="mt-2 pt-3 border-t border-slate-200 flex flex-wrap justify-between gap-x-3 text-base font-bold text-slate-900">
                 <span>{shippingEstimate || taxEstimate || discountDeduction > 0 || freeCashDeduction > 0 ? 'Estimated total' : 'Subtotal'}</span>
-                <span>{formatMoney(subtotal - discountDeduction - freeCashDeduction + shippingAmountForTotal(shippingEstimate) + taxAmountForTotal(taxEstimate))}</span>
+                <span className="ml-auto min-w-0 wrap-anywhere">{formatMoney(subtotal - discountDeduction - freeCashDeduction + shippingAmountForTotal(shippingEstimate) + taxAmountForTotal(taxEstimate))}</span>
               </div>
               <p className="mt-1 text-xs text-slate-400">Discounts, Free Cash and tax are confirmed when the order is placed.</p>
               <button

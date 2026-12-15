@@ -13,7 +13,8 @@ const BUTTONS = {
  * storefront page. Small, and they fade while the page is scrolling so they never
  * cover content for long; they sit above the "Footer" shortcut button. The server
  * only sends the ones that are switched on (WebsiteMaster + CompanyMaster + the
- * vendor's own toggle) and have a number / handle to link to.
+ * vendor's own toggle) and have a number / handle to link to. Hidden while the
+ * mobile menu drawer is open - the drawer has its own "Get in touch" icons.
  */
 const FloatingSocial = () => {
   const { companySettings } = useStorefrontCompanySettings();
@@ -38,7 +39,7 @@ const FloatingSocial = () => {
 
   return (
     // The wrapper ignores pointer events so only the icons themselves can be clicked.
-    <div className="pointer-events-none fixed bottom-20 right-3 z-30 flex flex-col gap-2 sm:right-5 print:hidden">
+    <div className="pointer-events-none fixed bottom-20 right-3 z-30 flex flex-col gap-2 sm:right-5 print:hidden [body[data-menu-open]_&]:hidden">
       {items.map(({ type, url }) => {
         const { label, Icon, color } = BUTTONS[type];
         return (

@@ -100,6 +100,7 @@ const initiateOnlinePayment = async (req, res) => {
         });
     } catch (error) {
         logger.logException('paymentController: initiateOnlinePayment - Exception while initiating online payment', { vendorId, error });
+        return common.sendError(res, 500, 'Could not start the payment. Please try again.');
     }
 };
 
@@ -120,6 +121,7 @@ const selectCashOnDelivery = async (req, res) => {
         return common.sendSuccess(res, result.statusCode, result.message, { order: formatOrderForPaymentResponse(result.meta.order) });
     } catch (error) {
         logger.logException('paymentController: selectCashOnDelivery - Exception while selecting cash on delivery', { vendorId, error });
+        return common.sendError(res, 500, 'Could not save your payment choice.');
     }
 };
 
@@ -191,6 +193,7 @@ const getPaymentStatus = async (req, res) => {
         });
     } catch (error) {
         logger.logException('paymentController: getPaymentStatus - Exception while fetching payment status', { vendorId, error });
+        return common.sendError(res, 500, 'Could not check the payment. Please try again.');
     }
 };
 
@@ -209,6 +212,7 @@ const handleGatewayCallback = async (req, res) => {
         return common.sendSuccess(res, result.statusCode, result.message);
     } catch (error) {
         logger.logException('paymentController: handleGatewayCallback - Exception while handling gateway callback', { vendorId, error });
+        return common.sendError(res, 500, 'Could not process the callback.');
     }
 };
 
@@ -225,15 +229,53 @@ const getOrderRefundsAdmin = async (req, res) => {
                 ...refund,
                 _id: encodeIfPresent(refund._id),
                 sourceId: encodeIfPresent(refund.sourceId)
-            }))
+            })),
+            alerts: result.meta.alerts.map((alert) => ({ ...alert, _id: encodeIfPresent(alert._id) }))
         });
     } catch (error) {
         logger.logException('paymentController: getOrderRefundsAdmin - Exception while fetching order refunds', { vendorId, error });
+        return common.sendError(res, 500, 'Could not load the refunds.');
+    }
+};
+
+// Admin: send a failed refund again.
+const retryRefundAdmin = async (req, res) => {
+    const vendorId = req.vendorId;
+    try {
+        const result = await paymentRefundService.retryRefund({
+            vendorId, adminUserId: req.user._id, refundId: common.decodeId(req.params.refundId)
+        });
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message);
+    } catch (error) {
+        logger.logException('paymentController: retryRefundAdmin - Exception while retrying a refund', { vendorId, error });
+        return common.sendError(res, 500, 'Could not send the refund.');
+    }
+};
+
+// Admin: refund the second payment of an order that was paid twice.
+const refundExtraPaymentAdmin = async (req, res) => {
+    const vendorId = req.vendorId;
+    try {
+        const result = await paymentRefundService.refundExtraPayment({
+            vendorId, adminUserId: req.user._id, transactionId: common.decodeId(req.params.transactionId)
+        });
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message);
+    } catch (error) {
+        logger.logException('paymentController: refundExtraPaymentAdmin - Exception while refunding an extra payment', { vendorId, error });
+        return common.sendError(res, 500, 'Could not send the refund.');
     }
 };
 
 module.exports = {
     getOrderRefundsAdmin,
+    retryRefundAdmin,
+    refundExtraPaymentAdmin,
     initiateOnlinePayment,
     selectCashOnDelivery,
     getCheckoutPaymentOptions,

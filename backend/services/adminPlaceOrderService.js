@@ -500,7 +500,8 @@ const applyAdminOrderTax = async ({ lines, taxLocation, isTaxOff, isTaxManual, m
             return lines;
         }
         if (isTaxManual) {
-            return taxCalculationService.applyManualTax(lines, manualTaxAmount);
+            const gstSupply = await taxCalculationService.resolveGstSupply(taxLocation);
+            return taxCalculationService.applyManualTax(lines, manualTaxAmount, gstSupply);
         }
         return await taxCalculationService.applyTaxesToLines(lines, taxLocation);
     } catch (err) {
@@ -529,7 +530,8 @@ const priceAdminOrderLines = async ({ lines, taxLocation, isTaxOff, isTaxManual,
     try {
         if (isTaxManual && !isTaxOff) {
             currencyService.convertLines(lines, exchangeRate, decimalPlaces);
-            return taxCalculationService.applyManualTax(lines, manualTaxAmount);
+            const gstSupply = await taxCalculationService.resolveGstSupply(taxLocation);
+            return taxCalculationService.applyManualTax(lines, manualTaxAmount, gstSupply);
         }
         await applyAdminOrderTax({ lines, taxLocation, isTaxOff, isTaxManual: false });
         return currencyService.convertLines(lines, exchangeRate, decimalPlaces);
@@ -541,7 +543,7 @@ const priceAdminOrderLines = async ({ lines, taxLocation, isTaxOff, isTaxManual,
 // What the tax preview returns for a set of priced lines.
 const buildTaxPreview = (lines, taxLocation, isTaxOff) => {
     try {
-        const { taxes, totalTaxAmount } = taxCalculationService.summarizeTaxes(lines);
+        const { taxes, totalTaxAmount, gstComponents } = taxCalculationService.summarizeTaxes(lines);
         return {
             lines: lines.map((line) => ({
                 productId: line.productId,
@@ -553,6 +555,7 @@ const buildTaxPreview = (lines, taxLocation, isTaxOff) => {
             })),
             taxes,
             totalTaxAmount,
+            gstComponents,
             isTaxOff: isTaxOff === true,
             // true = taxed at the store's location; false with no country = no tax (store location not set).
             isStoreLocation: !isTaxOff && taxLocation.isStoreLocation && !!taxLocation.countryId,

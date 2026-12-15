@@ -215,11 +215,12 @@ const moveOrderToStep = (order, step, changedByUserId, isManualUpdate, remarks =
     }
 };
 
-// Only a payment still waiting to be collected is marked; anything already
+// Only a payment still waiting to be collected is marked (a failed online
+// attempt counts: the money is now being collected by hand); anything already
 // paid/refunded is left alone. Returns whether it changed.
 const markPaymentPaid = (order) => {
     try {
-        if (!order.payment || order.payment.status !== 'PENDING') return false;
+        if (!order.payment || !['PENDING', 'FAILED'].includes(order.payment.status)) return false;
         order.payment.status = 'PAID';
         order.payment.paidAt = new Date();
         order.payment.amount = order.grandTotal;

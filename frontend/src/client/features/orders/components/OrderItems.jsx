@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatOrderMoney } from '../utils/formatOrder';
+import { buildTaxRows } from '../../../../utils/taxRows';
 import { StarRating } from '../../reviews/components/StarRating';
 
 const RETURN_EXCHANGE_LABELS = {
@@ -76,11 +77,37 @@ const ItemReviewAction = ({ item, reviewEntry, onWriteReview, onEditReview }) =>
   );
 };
 
-const OrderItemRow = ({ item, order, reviewEntry, onWriteReview, onEditReview }) => (
+// A real link, so ctrl/middle-click opens the product in a new tab; a plain
+// click stays inside the app. Renders just the children without a productId.
+const ProductLink = ({ productId, onOpenProduct, children, ...props }) => {
+  if (!productId || !onOpenProduct) return children;
+  return (
+    <a
+      {...props}
+      href={`/product/${productId}`}
+      onClick={(e) => {
+        if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        onOpenProduct(productId);
+      }}
+    >
+      {children}
+    </a>
+  );
+};
+
+const OrderItemRow = ({ item, order, reviewEntry, onWriteReview, onEditReview, onOpenProduct }) => (
   <li className="flex gap-3 py-3">
-    <ItemThumb src={item.image?.url} alt={item.productName} />
+    {/* Same target as the name, so skipped by keyboard and screen readers. */}
+    <ProductLink productId={item.productId} onOpenProduct={onOpenProduct} className="shrink-0 self-start" tabIndex={-1} aria-hidden="true">
+      <ItemThumb src={item.image?.url} alt={item.productName} />
+    </ProductLink>
     <div className="flex-1 min-w-0">
-      <p className="text-sm font-semibold text-slate-900 truncate">{item.productName}</p>
+      <p className="text-sm font-semibold text-slate-900 truncate">
+        <ProductLink productId={item.productId} onOpenProduct={onOpenProduct} className="hover:text-amber-700 hover:underline">
+          {item.productName}
+        </ProductLink>
+      </p>
       <p className="text-xs text-slate-500 mt-0.5 truncate">
         {item.variantName} · {item.sizeName}
       </p>
@@ -104,9 +131,9 @@ const OrderItemRow = ({ item, order, reviewEntry, onWriteReview, onEditReview })
       <p className="text-sm font-semibold text-slate-900 mt-0.5">{formatOrderMoney(order, item.lineAmount)}</p>
       {item.taxBreakdown?.length > 0 && (
         <div className="mt-1 text-[11px] text-slate-400 space-y-0.5">
-          {item.taxBreakdown.map((tax) => (
-            <p key={tax.taxId || tax.taxName}>
-              {tax.taxName}: {formatOrderMoney(order, tax.taxAmount)}
+          {buildTaxRows(item.taxBreakdown).map((row) => (
+            <p key={row.key}>
+              {row.label}: {formatOrderMoney(order, row.amount)}
             </p>
           ))}
         </div>
@@ -125,10 +152,11 @@ const OrderItemRow = ({ item, order, reviewEntry, onWriteReview, onEditReview })
  *
  * Optional review props: `reviewsByProductId` (productId -> { canWrite,
  * review } from GET /reviews/my-order/:id), `onWriteReview(item)`,
- * `onEditReview(item, review)`. The same product bought in two sizes on one
+ * `onEditReview(item, review)`. `onOpenProduct(productId)` makes the image and
+ * name link to the product. The same product bought in two sizes on one
  * order gets one review, so only its first row carries the action.
  */
-const OrderItems = ({ order, reviewsByProductId = null, onWriteReview, onEditReview }) => {
+const OrderItems = ({ order, reviewsByProductId = null, onWriteReview, onEditReview, onOpenProduct }) => {
   const items = order?.items || [];
   if (items.length === 0) return null;
 
@@ -146,6 +174,7 @@ const OrderItems = ({ order, reviewsByProductId = null, onWriteReview, onEditRev
               reviewEntry={isFirstRowOfProduct ? reviewsByProductId?.[item.productId] || null : null}
               onWriteReview={onWriteReview}
               onEditReview={onEditReview}
+              onOpenProduct={onOpenProduct}
             />
           );
         })}

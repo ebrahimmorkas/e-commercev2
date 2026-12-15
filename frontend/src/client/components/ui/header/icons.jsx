@@ -56,3 +56,10 @@ export const LocationIcon = (props) => (
     <circle cx="12" cy="10" r="2.5" />
   </svg>
 );
+
+export const ShieldIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" />
+    <path d="M9 12l2 2 4-4" />
+  </svg>
+);

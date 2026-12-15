@@ -73,12 +73,36 @@ const VALID_PAYMENT_REFUND_STATUSES = Object.values(PAYMENT_REFUND_STATUSES);
 const PAYMENT_REFUND_SOURCES = {
     ORDER: 'ORDER',
     RETURN: 'RETURN',
-    EXCHANGE: 'EXCHANGE'
+    EXCHANGE: 'EXCHANGE',
+    // A second payment of an already paid order, sent back.
+    DUPLICATE: 'DUPLICATE'
 };
+
+// Gateway payments the vendor has to settle (see paymentAlertService).
+const PAYMENT_ALERT_TYPES = {
+    DUPLICATE: 'DUPLICATE',
+    CANCELLED_ORDER: 'CANCELLED_ORDER',
+    TOTAL_MISMATCH: 'TOTAL_MISMATCH',
+    AMOUNT_MISMATCH: 'AMOUNT_MISMATCH'
+};
+const PAYMENT_ALERT_EMAIL_MODULE = 'paymentAlert';
+
+// Background upkeep (see paymentMaintenanceService).
+const PAYMENT_MAINTENANCE_INTERVAL_MS = 5 * 60 * 1000;
+// An open attempt is left to the customer / webhook this long, and given up on after a week.
+const PAYMENT_RECONCILE_MIN_AGE_MS = 5 * 60 * 1000;
+const PAYMENT_RECONCILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const MIN_UNPAID_ORDER_EXPIRY_MINUTES = RAZORPAY_PAYMENT_LINK_EXPIRY_MINUTES;
 
 const VALID_PAYMENT_REFUND_SOURCES = Object.values(PAYMENT_REFUND_SOURCES);
 
 module.exports = {
+    PAYMENT_ALERT_TYPES,
+    PAYMENT_ALERT_EMAIL_MODULE,
+    PAYMENT_MAINTENANCE_INTERVAL_MS,
+    PAYMENT_RECONCILE_MIN_AGE_MS,
+    PAYMENT_RECONCILE_MAX_AGE_MS,
+    MIN_UNPAID_ORDER_EXPIRY_MINUTES,
     PAYMENT_GATEWAYS,
     SELF_SERVICE_PAYMENT_GATEWAYS,
     RAZORPAY_PAYMENT_LINK_EXPIRY_MINUTES,

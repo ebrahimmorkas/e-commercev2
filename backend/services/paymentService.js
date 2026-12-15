@@ -5,7 +5,14 @@ const paymentProviderFactory = require('./providers/payment/paymentProviderFacto
 const vendorPaymentGatewayCredentialsService = require('./vendorPaymentGatewayCredentialsService');
 const paymentRefundService = require('./paymentRefundService');
 const { resolvePaymentGateway } = require('./paymentGatewayResolver');
-const { PAYMENT_METHODS, PAYMENT_TRANSACTION_STATUSES } = require('../constants/paymentGatewayConstants');
+const paymentAlertService = require('./paymentAlertService');
+const {
+    PAYMENT_METHODS,
+    PAYMENT_TRANSACTION_STATUSES,
+    PAYMENT_ALERT_TYPES,
+    PAYMENT_RECONCILE_MIN_AGE_MS,
+    PAYMENT_RECONCILE_MAX_AGE_MS
+} = require('../constants/paymentGatewayConstants');
 const { ORDER_NOTIFICATION_TYPES } = require('../constants/orderRealtimeConstants');
 const { notifyOrderChanged } = require('./orderRealtimeService');
 const bankFieldTemplateService = require('./bankFieldTemplateService');
@@ -41,10 +48,40 @@ const isSameAmount = (a, b, decimalPlaces) => {
     }
 };
 
+// Settles one attempt that is still open at the gateway: if it was paid after
+// all, that is recorded; otherwise it is cancelled where the gateway allows it.
+// isStillOpen = it may still be paid because the gateway couldn't cancel it
+// just now. A gateway that can't cancel at all (PayTabs) isn't reported: its
+// attempt stays open, so a late payment is still recorded by its webhook.
+const closeAttempt = async (vendorId, order, attempt, provider, credentials, reason) => {
+    try {
+        const outcome = await applyVerifiedOutcome(vendorId, attempt, order, provider, credentials, null);
+        if (outcome.isPaid) return { isPaid: true, isStillOpen: false };
+
+        if (attempt.transactionStatus !== PAYMENT_TRANSACTION_STATUSES.INITIATED || typeof provider.cancelSession !== 'function') {
+            return { isPaid: false, isStillOpen: false };
+        }
+
+        const cancelled = await provider.cancelSession({ tranRef: attempt.gatewayTransactionRef, credentials });
+        if (cancelled.isSuccess) {
+            await claimTransaction(attempt, {
+                transactionStatus: PAYMENT_TRANSACTION_STATUSES.FAILED,
+                failureReason: reason
+            });
+            return { isPaid: false, isStillOpen: false };
+        }
+
+        // Not cancelled - maybe paid a moment ago: check once more.
+        const recheck = await applyVerifiedOutcome(vendorId, attempt, order, provider, credentials, null);
+        return { isPaid: recheck.isPaid, isStillOpen: !recheck.isPaid && attempt.transactionStatus === PAYMENT_TRANSACTION_STATUSES.INITIATED };
+    } catch (err) {
+        throw err;
+    }
+};
+
 // Before a new attempt: an earlier attempt that is still open at the gateway
-// (e.g. a Razorpay link the customer left) is checked - if it was paid after
-// all, that is recorded instead of charging again; otherwise it is cancelled
-// where the gateway allows it, so it can never be paid on top of the new one.
+// (e.g. a Razorpay link the customer left) is settled (closeAttempt), so it
+// can never be paid on top of the new one.
 // Returns true when the order turned out to be paid.
 const closeOpenAttempts = async (vendorId, order, provider, credentials, gatewayKey) => {
     try {
@@ -58,25 +95,105 @@ const closeOpenAttempts = async (vendorId, order, provider, credentials, gateway
                 await attempt.save();
                 continue;
             }
-            const outcome = await applyVerifiedOutcome(vendorId, attempt, order, provider, credentials, null);
-            if (outcome.isPaid) return true;
-            // A gateway that can't cancel (PayTabs): the attempt stays open, so a
-            // late payment on it is still recorded by its webhook.
-            if (attempt.transactionStatus === PAYMENT_TRANSACTION_STATUSES.INITIATED && typeof provider.cancelSession === 'function') {
-                const cancelled = await provider.cancelSession({ tranRef: attempt.gatewayTransactionRef, credentials });
-                if (cancelled.isSuccess) {
-                    await claimTransaction(attempt, {
-                        transactionStatus: PAYMENT_TRANSACTION_STATUSES.FAILED,
-                        failureReason: 'Replaced by a newer payment attempt.'
-                    });
-                } else {
-                    // Not cancelled - maybe paid a moment ago: check once more.
-                    const recheck = await applyVerifiedOutcome(vendorId, attempt, order, provider, credentials, null);
-                    if (recheck.isPaid) return true;
-                }
-            }
+            const closed = await closeAttempt(vendorId, order, attempt, provider, credentials, 'Replaced by a newer payment attempt.');
+            if (closed.isPaid) return true;
         }
         return false;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Closes every open payment page of an order, whichever gateway it was made
+// on - for when the order stops being payable at the amount the page asks for
+// (cancelled, rejected, total changed). An attempt whose page is still being
+// created (no gateway ref yet) is left alone: initiateOnlinePayment re-checks
+// the order once it has the page.
+const closeOpenPaymentsForOrder = async (vendorId, orderId, reason) => {
+    try {
+        const result = { isPaid: false, isStillOpen: false };
+        const attempts = await PaymentTransaction.find({
+            vendorId, orderId, transactionStatus: PAYMENT_TRANSACTION_STATUSES.INITIATED, gatewayTransactionRef: { $ne: null }
+        });
+        if (attempts.length === 0) return result;
+
+        const order = await Order.findOne({ _id: orderId, vendorId });
+        if (!order) return result;
+        const wasPending = order.payment.status === 'PENDING';
+
+        for (const attempt of attempts) {
+            const credentials = await vendorPaymentGatewayCredentialsService.fetchDecryptedCredentials(vendorId, attempt.gateway);
+            // Keys removed: nothing can be asked or cancelled - don't block the order for good.
+            if (!credentials) continue;
+            const provider = paymentProviderFactory.getProvider(attempt.gateway);
+            const closed = await closeAttempt(vendorId, order, attempt, provider, credentials, reason);
+            result.isPaid = result.isPaid || closed.isPaid;
+            result.isStillOpen = result.isStillOpen || closed.isStillOpen;
+        }
+
+        // An already expired page is recorded as FAILED on the way. Here it is
+        // only being closed, so the order stays PENDING - otherwise a later
+        // step could no longer mark it paid (cash, payment at delivery).
+        if (wasPending && order.payment.status === 'FAILED') {
+            order.payment.status = 'PENDING';
+            await order.save();
+            notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+        }
+        return result;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// After a cancellation / rejection is saved. Never fails it: if the gateway
+// can't be reached, a late payment is still recorded (and logged), and the
+// admin can refund it from the closed order.
+const closeOpenPaymentsAfterCancel = async (vendorId, orderId) => {
+    try {
+        const closed = await closeOpenPaymentsForOrder(vendorId, orderId, 'The order was cancelled.');
+        if (closed.isStillOpen) {
+            logger.logWarning('A cancelled order still has an open payment link', {
+                additionalData: { vendorId: String(vendorId), orderId: String(orderId) }
+            });
+        }
+    } catch (error) {
+        logger.logException('paymentService: closeOpenPaymentsAfterCancel - Exception while closing the payment links of a cancelled order', { vendorId, error });
+    }
+};
+
+// Call BEFORE changing an order's total: an open payment page would still
+// charge the old amount. Refuses the change when the customer paid after all,
+// or when the page can't be closed right now.
+const closeOpenPaymentsBeforeTotalChange = async (vendorId, orderId) => {
+    try {
+        const closed = await closeOpenPaymentsForOrder(vendorId, orderId, 'The order total changed.');
+        if (closed.isPaid) {
+            return common.returnResult(false, 409, 'The customer has just paid for this order online, so its total can no longer change.');
+        }
+        if (closed.isStillOpen) {
+            return common.returnResult(false, 502, "This order has an open online payment link that couldn't be cancelled. Please try again in a moment.");
+        }
+        return common.returnResult(true, 200, 'No open payment link for this order.');
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Call BEFORE the order moves to another way of paying (the customer picks Cash
+// on Delivery or QR / bank transfer, the admin picks Payment at Delivery): a
+// payment page left open could still be paid on top of it.
+const closeOpenPaymentsBeforeMethodChange = async (vendorId, orderId, isByAdmin = false) => {
+    try {
+        const closed = await closeOpenPaymentsForOrder(vendorId, orderId, 'Another payment method was chosen.');
+        if (closed.isPaid) {
+            return common.returnResult(false, 409, 'This order has already been paid.');
+        }
+        if (closed.isStillOpen) {
+            return common.returnResult(false, 502, isByAdmin
+                ? "This order has an open online payment link that couldn't be cancelled. Please try again in a moment."
+                : "Your earlier online payment page is still open and couldn't be closed. Please try again in a moment.");
+        }
+        return common.returnResult(true, 200, 'No open payment link for this order.');
     } catch (err) {
         throw err;
     }
@@ -183,6 +300,14 @@ const initiateOnlinePayment = async (vendorId, userId, orderId, vendorDomain, we
         transaction.rawInitiateResponse = sessionResult.raw || null;
         await transaction.save();
 
+        // The order may have been cancelled or repriced while the gateway was
+        // creating the page - if so, close it instead of sending the customer there.
+        const current = await Order.findOne({ _id: order._id, vendorId }).select('cancelledAt grandTotal payment.status').lean();
+        if (!current || current.cancelledAt || current.payment?.status === 'PAID' || !isSameAmount(current.grandTotal, transaction.amount, order.currencyDecimalPlaces)) {
+            await closeOpenPaymentsForOrder(vendorId, order._id, 'The order changed while the payment was being started.');
+            return common.returnResult(false, 409, 'This order was just updated by the store. Please refresh it and try again.');
+        }
+
         order.payment.method = PAYMENT_METHODS.ONLINE;
         order.payment.gateway = gatewayKey;
         await order.save();
@@ -195,20 +320,45 @@ const initiateOnlinePayment = async (vendorId, userId, orderId, vendorDomain, we
     }
 };
 
+// Why the customer can't pick another way to pay, or null when they can.
+const refuseMethodChange = (order) => {
+    try {
+        if (order.payment.status === 'PAID') {
+            return common.returnResult(false, 409, 'This order has already been paid.');
+        }
+        if (['REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.payment.status)) {
+            return common.returnResult(false, 409, 'This order has been refunded and can no longer be paid.');
+        }
+        if (order.cancelledAt) {
+            return common.returnResult(false, 409, 'This order was cancelled and can no longer be paid.');
+        }
+        return null;
+    } catch (err) {
+        throw err;
+    }
+};
+
 const selectCashOnDelivery = async (vendorId, userId, orderId, companySettingsData = null) => {
     try {
         if (companySettingsData?.isCODFeatureOn === false) {
             return common.returnResult(false, 403, 'Cash on Delivery is not available for this store.');
         }
 
-        const order = await Order.findOne({ _id: orderId, vendorId, userId, status: { $ne: 'D' } });
+        let order = await Order.findOne({ _id: orderId, vendorId, userId, status: { $ne: 'D' } });
         if (!order) {
             return common.returnResult(false, 404, 'Order not found.');
         }
 
-        if (order.payment.status === 'PAID') {
-            return common.returnResult(false, 409, 'This order has already been paid.');
+        const refusal = refuseMethodChange(order);
+        if (refusal) {
+            return refusal;
         }
+
+        const paymentLinks = await closeOpenPaymentsBeforeMethodChange(vendorId, order._id);
+        if (!paymentLinks.isSuccess) {
+            return paymentLinks;
+        }
+        order = await Order.findById(order._id);
 
         order.payment.method = PAYMENT_METHODS.COD;
         order.payment.gateway = null;
@@ -312,14 +462,21 @@ const selectManualTransfer = async (vendorId, userId, orderId, websiteMasterData
             return common.returnResult(false, 403, 'Paying by QR / bank transfer is not available for this store.');
         }
 
-        const order = await Order.findOne({ _id: orderId, vendorId, userId, status: { $ne: 'D' } });
+        let order = await Order.findOne({ _id: orderId, vendorId, userId, status: { $ne: 'D' } });
         if (!order) {
             return common.returnResult(false, 404, 'Order not found.');
         }
 
-        if (order.payment.status === 'PAID') {
-            return common.returnResult(false, 409, 'This order has already been paid.');
+        const refusal = refuseMethodChange(order);
+        if (refusal) {
+            return refusal;
         }
+
+        const paymentLinks = await closeOpenPaymentsBeforeMethodChange(vendorId, order._id);
+        if (!paymentLinks.isSuccess) {
+            return paymentLinks;
+        }
+        order = await Order.findById(order._id);
 
         order.payment.method = PAYMENT_METHODS.ONLINE;
         order.payment.gateway = null;
@@ -391,6 +548,10 @@ const applyVerifiedOutcome = async (vendorId, transaction, order, provider, cred
             if (claimed) {
                 order.payment.status = 'FAILED';
                 await order.save();
+                await paymentAlertService.raisePaymentAlert({
+                    vendorId, transaction, order, type: PAYMENT_ALERT_TYPES.AMOUNT_MISMATCH,
+                    paymentRef: verifyResult.transactionRef, amount: verifyResult.amount
+                });
                 notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
             }
             logger.logInfo(0, 1, 'Payment amount/currency mismatch detected', { vendorId, orderId: order._id, transactionId: transaction._id });
@@ -410,12 +571,14 @@ const applyVerifiedOutcome = async (vendorId, transaction, order, provider, cred
         transaction.transactionStatus = claimed.transactionStatus;
 
         if (verifyResult.isPaid) {
-            if (order.payment.status === 'PAID' && order.payment.transactionId && order.payment.transactionId !== verifyResult.transactionRef) {
-                // Paid twice (two attempts both completed) - the first payment
-                // stays on the order; the second must be refunded by the vendor.
-                logger.logWarning('An order was paid twice through the payment gateway', {
-                    additionalData: { vendorId: String(vendorId), orderId: String(order._id), firstPayment: order.payment.transactionId, secondPayment: verifyResult.transactionRef }
+            if (['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(order.payment.status) && order.payment.transactionId !== verifyResult.transactionRef) {
+                // Paid twice (another attempt, or by hand) - the first payment
+                // stays on the order; the vendor refunds this one from it.
+                await paymentAlertService.raisePaymentAlert({
+                    vendorId, transaction, order, type: PAYMENT_ALERT_TYPES.DUPLICATE,
+                    paymentRef: verifyResult.transactionRef, amount: verifyResult.amount
                 });
+                notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
                 return { isPaid: true, isPending: false, result: common.returnResult(true, 200, 'Callback processed successfully.') };
             }
             order.payment.status = 'PAID';
@@ -430,7 +593,17 @@ const applyVerifiedOutcome = async (vendorId, transaction, order, provider, cred
         await order.save();
         notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
 
-        logger.logInfo(1, 0, 'Payment result recorded', { vendorId, orderId: order._id, transactionId: transaction._id, isPaid: verifyResult.isPaid });
+        // The money was taken, so it is recorded - but the vendor has to settle
+        // it: the order was closed, or it now costs something else.
+        if (verifyResult.isPaid && (order.cancelledAt || !isSameAmount(verifyResult.amount, order.grandTotal, order.currencyDecimalPlaces))) {
+            await paymentAlertService.raisePaymentAlert({
+                vendorId, transaction, order,
+                type: order.cancelledAt ? PAYMENT_ALERT_TYPES.CANCELLED_ORDER : PAYMENT_ALERT_TYPES.TOTAL_MISMATCH,
+                paymentRef: verifyResult.transactionRef, amount: verifyResult.amount
+            });
+        }
+
+        logger.logInfo(1, 0, 'Payment result recorded',{ vendorId, orderId: order._id, transactionId: transaction._id, isPaid: verifyResult.isPaid });
         return { isPaid: verifyResult.isPaid, isPending: false, result: common.returnResult(true, 200, 'Callback processed successfully.') };
     } catch (err) {
         throw err;
@@ -503,6 +676,52 @@ const handleGatewayCallback = async (vendorId, gatewayKey, rawPayload, rawBody =
 
         const outcome = await applyVerifiedOutcome(vendorId, transaction, order, provider, credentials, rawPayload, tranRef);
         return outcome.result;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Background: asks the gateway about pages still open here, so a payment is
+// recorded even when its webhook never came and the customer never returned.
+// Only gateways that report an open page reliably (they can cancel one).
+const reconcileOpenPayments = async (now = new Date()) => {
+    try {
+        const attempts = await PaymentTransaction.find({
+            transactionStatus: PAYMENT_TRANSACTION_STATUSES.INITIATED,
+            gatewayTransactionRef: { $ne: null },
+            createdAt: { $lte: new Date(now - PAYMENT_RECONCILE_MIN_AGE_MS), $gte: new Date(now - PAYMENT_RECONCILE_MAX_AGE_MS) }
+        }).sort({ createdAt: -1 }).limit(200);
+
+        for (const attempt of attempts) {
+            const vendorId = attempt.vendorId;
+            try {
+                const provider = paymentProviderFactory.getProvider(attempt.gateway);
+                if (typeof provider.cancelSession !== 'function') continue;
+                const credentials = await vendorPaymentGatewayCredentialsService.fetchDecryptedCredentials(vendorId, attempt.gateway);
+                const order = await Order.findOne({ _id: attempt.orderId, vendorId });
+                if (!credentials || !order) continue;
+                await applyVerifiedOutcome(vendorId, attempt, order, provider, credentials, null);
+            } catch (error) {
+                logger.logException('paymentService: reconcileOpenPayments - Exception while checking an open payment', { vendorId, error });
+            }
+        }
+    } catch (err) {
+        throw err;
+    }
+};
+
+// May this unpaid online order be cancelled for not being paid? Not while the
+// customer tried recently, or while a payment can't be ruled out. Closes its
+// open pages on the way.
+const releaseUnpaidOrderPayments = async (order, cutoff) => {
+    try {
+        const provider = paymentProviderFactory.getProvider(order.payment.gateway);
+        if (typeof provider.cancelSession !== 'function') return false;
+        if (await PaymentTransaction.exists({ vendorId: order.vendorId, orderId: order._id, createdAt: { $gt: cutoff } })) return false;
+        const credentials = await vendorPaymentGatewayCredentialsService.fetchDecryptedCredentials(order.vendorId, order.payment.gateway);
+        if (!credentials) return false;
+        const closed = await closeOpenPaymentsForOrder(order.vendorId, order._id, 'The order was not paid in time.');
+        return !closed.isPaid && !closed.isStillOpen;
     } catch (err) {
         throw err;
     }
@@ -671,6 +890,11 @@ module.exports = {
     checkCustomerCanPay,
     reportCheckoutPaymentIssue,
     selectManualTransfer,
+    closeOpenPaymentsAfterCancel,
+    closeOpenPaymentsBeforeTotalChange,
+    closeOpenPaymentsBeforeMethodChange,
     handleGatewayCallback,
+    reconcileOpenPayments,
+    releaseUnpaidOrderPayments,
     getPaymentStatus
 };

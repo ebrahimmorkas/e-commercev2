@@ -21,6 +21,7 @@ const { CLOSED_STEP_CODES } = require('../constants/orderStepConstants');
 const orderStepService = require('./orderStepService');
 const { notifyOrderChanged } = require('./orderRealtimeService');
 const lowStockAlertService = require('./lowStockAlertService');
+const paymentService = require('./paymentService');
 const internationalPrice = require('../utils/internationalPrice');
 
 const round2 = (value) => Math.round(value * 100) / 100;
@@ -167,6 +168,10 @@ const previewAddProductsTax = async (vendorId, orderId, payload, companyMasterDa
 const addProductsToOrder = async (vendorId, adminUserId, orderId, payload, companyMasterData, websiteMasterData, companySettingsData) => {
     try {
         const { items, applyBulkPricing, isTaxManual, manualTaxAmount } = payload;
+        const paymentLinks = await paymentService.closeOpenPaymentsBeforeTotalChange(vendorId, orderId);
+        if (!paymentLinks.isSuccess) {
+            return paymentLinks;
+        }
         const orderResult = await loadEditableOrder(vendorId, orderId);
         if (!orderResult.isSuccess) {
             return orderResult;
@@ -370,12 +375,21 @@ const isManualTaxLine = (line) => {
 // The taxes saved on a line, scaled to its new amount (same rates).
 const scaleTaxBreakdown = (taxBreakdown, ratio, roundMoney) => {
     try {
-        return (taxBreakdown || []).map((tax) => ({
-            taxId: tax.taxId || null,
-            taxName: tax.taxName,
-            taxRate: tax.taxRate,
-            taxAmount: roundMoney(tax.taxAmount * ratio)
-        }));
+        return (taxBreakdown || []).map((tax) => {
+            const taxAmount = roundMoney(tax.taxAmount * ratio);
+            return {
+                taxId: tax.taxId || null,
+                taxName: tax.taxName,
+                taxRate: tax.taxRate,
+                taxAmount,
+                // Same GST split (CGST + SGST, or IGST), re-shared from the new amount.
+                components: taxCalculationService.redistributeComponents(
+                    (tax.components || []).map((component) => ({ label: component.label, rate: component.rate })),
+                    taxAmount,
+                    roundMoney
+                )
+            };
+        });
     } catch (err) {
         throw err;
     }
@@ -794,6 +808,13 @@ const syncCartAfterItemChanges = async (cart, edits, promotions, adminUserId) =>
 
 const updateOrderItems = async (vendorId, adminUserId, orderId, payload, companyMasterData, websiteMasterData, companySettingsData) => {
     try {
+        // Before planning: recording a finished attempt saves the order, which
+        // the updatedAt check below would otherwise see as someone else's change.
+        const paymentLinks = await paymentService.closeOpenPaymentsBeforeTotalChange(vendorId, orderId);
+        if (!paymentLinks.isSuccess) {
+            return paymentLinks;
+        }
+
         const planResult = await planOrderItemChanges(vendorId, orderId, payload, companyMasterData, websiteMasterData, companySettingsData);
         if (!planResult.isSuccess) {
             return planResult;

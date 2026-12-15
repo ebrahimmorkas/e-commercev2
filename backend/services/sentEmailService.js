@@ -6,6 +6,7 @@ const FileAsset = require('../models/FileAsset');
 const ImageAsset = require('../models/ImageAsset');
 const EmailTemplateMaster = require('../models/EmailTemplateMaster');
 const emailService = require('./emailService');
+const marketingEmailConsentService = require('./marketingEmailConsentService');
 const fileUploadService = require('./fileUploadService');
 const imageUploadService = require('./imageUploadService');
 const { readStoredAsset } = require('./storedFileReader');
@@ -157,28 +158,31 @@ const resolveRecipients = async (vendorId, { customerIds = [], groupIds = [], al
         let groupNames = [];
 
         if (allCustomers) {
-            customers = await User.find(customerFilter).select('name email').lean();
+            customers = await User.find(customerFilter).select('name email marketingConsent').lean();
         } else {
             const groups = groupIds.length
                 ? await Group.find({ _id: { $in: groupIds }, vendorId, groupType: 'USER', status: 'A' }).select('groupName members').lean()
                 : [];
             groupNames = groups.map((g) => g.groupName);
             const ids = [...new Set([...customerIds, ...groups.flatMap((g) => g.members || [])].map(String))];
-            customers = ids.length ? await User.find({ ...customerFilter, _id: { $in: ids } }).select('name email').lean() : [];
+            customers = ids.length ? await User.find({ ...customerFilter, _id: { $in: ids } }).select('name email marketingConsent').lean() : [];
         }
 
+        // hasMarketingConsent is only used to leave opted-out customers out of a promotional
+        // send - it is not saved on the history (null for addresses that aren't customers).
+        const toRecipient = (c) => ({ userId: c._id, email: c.email.toLowerCase(), name: c.name || '', hasMarketingConsent: c.marketingConsent?.email === true });
         const byEmail = new Map();
-        customers.forEach((c) => byEmail.set(c.email.toLowerCase(), { userId: c._id, email: c.email.toLowerCase(), name: c.name || '' }));
+        customers.forEach((c) => byEmail.set(c.email.toLowerCase(), toRecipient(c)));
 
         // A typed address that belongs to a store customer is that customer.
         const typed = [...new Set(externalEmails.map((e) => String(e).trim().toLowerCase()).filter(Boolean))];
         const typedLeft = typed.filter((email) => !byEmail.has(email));
         if (typedLeft.length) {
-            const known = await User.find({ ...customerFilter, email: { $in: typedLeft } }).select('name email').lean();
-            known.forEach((c) => byEmail.set(c.email.toLowerCase(), { userId: c._id, email: c.email.toLowerCase(), name: c.name || '' }));
+            const known = await User.find({ ...customerFilter, email: { $in: typedLeft } }).select('name email marketingConsent').lean();
+            known.forEach((c) => byEmail.set(c.email.toLowerCase(), toRecipient(c)));
         }
         const outsiders = typed.filter((email) => !byEmail.has(email));
-        outsiders.forEach((email) => byEmail.set(email, { userId: null, email, name: '' }));
+        outsiders.forEach((email) => byEmail.set(email, { userId: null, email, name: '', hasMarketingConsent: null }));
 
         return { recipients: [...byEmail.values()], groupNames, outsiders };
     } catch (err) {
@@ -235,12 +239,22 @@ const sendComposedEmail = async (vendorId, adminUser, payload, files, companyMas
             return common.returnResult(false, 400, `"${invalidTyped}" is not a valid email address.`);
         }
 
-        const { recipients, groupNames } = await resolveRecipients(vendorId, {
+        const { recipients: resolved, groupNames } = await resolveRecipients(vendorId, {
             customerIds: payload.customerIds || [],
             groupIds: payload.groupIds || [],
             allCustomers: payload.allCustomers === true,
             externalEmails
         });
+        // A promotional email leaves out store customers who haven't agreed to marketing
+        // email. Addresses typed in that aren't customers are the vendor's own contacts.
+        const isPromotional = payload.isPromotional !== false;
+        const optedOut = isPromotional ? resolved.filter((r) => r.userId && !r.hasMarketingConsent) : [];
+        const recipients = resolved
+            .filter((r) => !(isPromotional && r.userId && !r.hasMarketingConsent))
+            .map(({ hasMarketingConsent, ...rest }) => rest);
+        if (resolved.length > 0 && recipients.length === 0) {
+            return common.returnResult(false, 400, `None of the ${optedOut.length} customer(s) you picked have agreed to marketing emails, so this promotional email can't go to them. If it is about an order or their account, send it as a service message instead.`);
+        }
         if (recipients.length === 0) {
             return common.returnResult(false, 400, 'There is nobody to send this email to. Pick customers (with an email address) or type an address.');
         }
@@ -342,8 +356,10 @@ const sendComposedEmail = async (vendorId, adminUser, payload, files, companyMas
                 allCustomers: payload.allCustomers === true,
                 customerCount: (payload.customerIds || []).length,
                 groupNames,
-                externalEmailCount: externalEmails.length
+                externalEmailCount: externalEmails.length,
+                optedOutCount: optedOut.length
             },
+            isPromotional,
             recipients,
             includeCompanyCcList: payload.includeCompanyCcList !== false,
             includeCompanyBccList: payload.includeCompanyBccList !== false,
@@ -364,7 +380,10 @@ const sendComposedEmail = async (vendorId, adminUser, payload, files, companyMas
         });
 
         logger.logInfo(1, 0, 'Send Email queued', { vendorId, sentEmailId: sentEmail._id, recipients: recipients.length });
-        return common.returnResult(true, 202, `Sending to ${recipients.length} recipient(s). You can follow it in the history.`, { sentEmail });
+        const optedOutNote = optedOut.length
+            ? ` ${optedOut.length} customer(s) were left out because they haven't agreed to marketing emails.`
+            : '';
+        return common.returnResult(true, 202, `Sending to ${recipients.length} recipient(s).${optedOutNote} You can follow it in the history.`, { sentEmail });
     } catch (err) {
         throw err;
     }
@@ -416,6 +435,8 @@ const deliver = async (sentEmailId, companyMasterData, websiteMasterData, compan
             return cid ? `<img src="cid:${cid}" alt="${name}" style="max-width:100%;height:auto;" />` : '';
         });
         const stripImages = (str) => String(str || '').replace(IMAGE_TOKEN, '');
+        // Promotional: every store customer gets their own unsubscribe link.
+        const unsubscribeUrl = sentEmail.isPromotional ? await marketingEmailConsentService.makeUnsubscribeUrlBuilder(vendorId) : null;
 
         const limits = {
             maxAttachments: companyMasterData?.numberOfAttachmentsAllowedInSendEmail ?? null,
@@ -438,6 +459,7 @@ const deliver = async (sentEmailId, companyMasterData, websiteMasterData, compan
             await SentEmail.updateOne({ _id: sentEmailId }, { $set: { [`recipients.${i}.status`]: 'SENDING' } });
 
             const tokens = { customerName: recipient.name || '', customerEmail: recipient.email, companyName: companySettingsData?.companyName || '' };
+
             const result = await emailService.sendEmail({
                 vendorId,
                 module: SEND_EMAIL_MODULE,
@@ -449,6 +471,7 @@ const deliver = async (sentEmailId, companyMasterData, websiteMasterData, compan
                 subject: stripImages(emailService.renderTemplateString(sentEmail.subject, tokens)),
                 html: placeImages(emailService.renderTemplateString(sentEmail.htmlBody, tokens)),
                 text: sentEmail.textBody ? stripImages(emailService.renderTemplateString(sentEmail.textBody, tokens)) : undefined,
+                unsubscribe: unsubscribeUrl && recipient.userId ? { url: unsubscribeUrl(recipient.userId), storeName: companySettingsData?.companyName } : null,
                 attachments,
                 images,
                 userId: sentEmail.createdBy,
@@ -557,7 +580,7 @@ const fetchHistory = async (vendorId, { page = 1, limit = 20 } = {}, companyMast
                 {
                     $project: {
                         subject: 1, recipientSelection: 1, sendStatus: 1, stoppedReason: 1, sentCount: 1, failedCount: 1,
-                        skippedCount: 1, sentByName: 1, createdAt: 1, completedAt: 1,
+                        skippedCount: 1, sentByName: 1, createdAt: 1, completedAt: 1, isPromotional: 1,
                         recipientCount: { $size: '$recipients' },
                         attachmentCount: { $size: '$attachments' },
                         imageCount: { $size: '$images' }

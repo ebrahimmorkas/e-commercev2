@@ -11,6 +11,8 @@ const { isCountrySeeded, isStateSeeded } = require("./seedCountryFilter");
 // short_state_name: ISO 3166-2 subdivision code (IN-MH -> "MH", AE-DU -> "DU").
 // state_code: for India, the GST state code printed on tax invoices (the first
 // two digits of a GSTIN); the UAE has no such code, so it repeats the ISO code.
+// is_utgst: an Indian UT without a legislature - its intra-state GST is
+// CGST + UTGST (Delhi, J&K and Puducherry have legislatures, so they use SGST).
 //
 // Safe to re-run: a state is matched by country + short_state_name and updated
 // in place (its _id never changes). Nothing is deleted.
@@ -47,13 +49,13 @@ const STATES = {
         { state_name: "West Bengal", short_state_name: "WB", state_code: "19" },
 
         // 8 union territories
-        { state_name: "Andaman and Nicobar Islands", short_state_name: "AN", state_code: "35" },
-        { state_name: "Chandigarh", short_state_name: "CH", state_code: "04" },
-        { state_name: "Dadra and Nagar Haveli and Daman and Diu", short_state_name: "DH", state_code: "26" },
+        { state_name: "Andaman and Nicobar Islands", short_state_name: "AN", state_code: "35", is_utgst: true },
+        { state_name: "Chandigarh", short_state_name: "CH", state_code: "04", is_utgst: true },
+        { state_name: "Dadra and Nagar Haveli and Daman and Diu", short_state_name: "DH", state_code: "26", is_utgst: true },
         { state_name: "Delhi", short_state_name: "DL", state_code: "07" },
         { state_name: "Jammu and Kashmir", short_state_name: "JK", state_code: "01" },
-        { state_name: "Ladakh", short_state_name: "LA", state_code: "38" },
-        { state_name: "Lakshadweep", short_state_name: "LD", state_code: "31" },
+        { state_name: "Ladakh", short_state_name: "LA", state_code: "38", is_utgst: true },
+        { state_name: "Lakshadweep", short_state_name: "LD", state_code: "31", is_utgst: true },
         { state_name: "Puducherry", short_state_name: "PY", state_code: "34" }
     ],
 

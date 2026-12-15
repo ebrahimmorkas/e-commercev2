@@ -21,6 +21,8 @@ const VendorPaymentGatewayCredentials = require('../models/VendorPaymentGatewayC
 const razorpayProvider = require('../services/providers/payment/razorpayProvider');
 const paymentService = require('../services/paymentService');
 const paymentRefundService = require('../services/paymentRefundService');
+const orderService = require('../services/orderService');
+const orderStepService = require('../services/orderStepService');
 const common = require('../utils/common');
 const { PAYMENT_REFUND_SOURCES } = require('../constants/paymentGatewayConstants');
 
@@ -302,4 +304,294 @@ test('refund webhook: a refund that later fails is taken off the order again', a
     assert.equal(after.payment.refundedAmount, 0);
     assert.equal(after.payment.status, 'PAID');
     assert.equal((await PaymentRefund.findOne({ gatewayRefundRef: 'rfnd_LATE' })).refundStatus, 'FAILED');
+});
+
+// An unpaid order with one open Razorpay link.
+const createOrderWithOpenLink = async (overrides = {}) => {
+    const order = await createOrder({
+        currentStepCode: 'PLACED',
+        currentStepName: 'Placed',
+        payment: { method: 'ONLINE', gateway: 'razorpay', status: 'PENDING' },
+        ...overrides
+    });
+    const attempt = await PaymentTransaction.create({
+        orderId: order._id,
+        userId: CUSTOMER,
+        vendorId: VENDOR,
+        gateway: 'razorpay',
+        method: 'ONLINE',
+        gatewayReferenceId: `PT-${order.orderNumber}`,
+        gatewayTransactionRef: `plink_${order.orderNumber}`,
+        transactionStatus: 'INITIATED',
+        amount: order.grandTotal,
+        currencyCode: 'INR'
+    });
+    return { order, attempt };
+};
+
+const openAtGateway = async () => ({ isSuccess: true, isPaid: false, isPending: true });
+
+test('cancelling an order cancels its open payment link', async (t) => {
+    if (skipUnlessDb(t)) return;
+    const cancelled = [];
+    stub('verifyTransaction', openAtGateway);
+    stub('cancelSession', async ({ tranRef }) => { cancelled.push(tranRef); return { isSuccess: true }; });
+
+    const { order, attempt } = await createOrderWithOpenLink();
+    await paymentService.closeOpenPaymentsAfterCancel(VENDOR, order._id);
+
+    assert.deepEqual(cancelled, [attempt.gatewayTransactionRef]);
+    assert.equal((await PaymentTransaction.findById(attempt._id)).transactionStatus, 'FAILED');
+});
+
+test('changing the shipping price cancels the open link first', async (t) => {
+    if (skipUnlessDb(t)) return;
+    let cancels = 0;
+    stub('verifyTransaction', openAtGateway);
+    stub('cancelSession', async () => { cancels += 1; return { isSuccess: true }; });
+
+    const { order, attempt } = await createOrderWithOpenLink();
+    const result = await orderService.updateOrderShippingPrice(VENDOR, ADMIN, order._id, 50);
+
+    assert.equal(result.isSuccess, true);
+    assert.equal(cancels, 1);
+    assert.equal((await Order.findById(order._id)).grandTotal, 1050);
+    assert.equal((await PaymentTransaction.findById(attempt._id)).transactionStatus, 'FAILED');
+});
+
+test('the total is not changed when the link was already paid, or cannot be cancelled', async (t) => {
+    if (skipUnlessDb(t)) return;
+    stub('verifyTransaction', async () => ({ isSuccess: true, isPaid: true, amount: 1000, currencyCode: 'INR', transactionRef: 'pay_JUSTPAID' }));
+    const paid = await createOrderWithOpenLink();
+    const refusedPaid = await orderService.updateOrderShippingPrice(VENDOR, ADMIN, paid.order._id, 50);
+    assert.equal(refusedPaid.statusCode, 409);
+    const paidOrder = await Order.findById(paid.order._id);
+    assert.equal(paidOrder.payment.status, 'PAID');
+    assert.equal(paidOrder.grandTotal, 1000);
+
+    stub('verifyTransaction', openAtGateway);
+    stub('cancelSession', async () => ({ isSuccess: false, message: 'Razorpay is down.' }));
+    const stuck = await createOrderWithOpenLink();
+    const refusedStuck = await orderService.updateOrderShippingPrice(VENDOR, ADMIN, stuck.order._id, 50);
+    assert.equal(refusedStuck.statusCode, 502);
+    assert.equal((await Order.findById(stuck.order._id)).grandTotal, 1000);
+});
+
+test('an order repriced while its link is being created: the link is cancelled, not handed out', async (t) => {
+    if (skipUnlessDb(t)) return;
+    const order = await createOrder({ currentStepCode: 'PLACED', currentStepName: 'Placed', payment: { status: 'PENDING' } });
+    let cancels = 0;
+    stub('createSession', async () => {
+        await Order.updateOne({ _id: order._id }, { $set: { grandTotal: 1200 } });
+        return { isSuccess: true, redirectUrl: 'https://rzp.io/i/test', gatewayTransactionRef: 'plink_RACE' };
+    });
+    stub('verifyTransaction', openAtGateway);
+    stub('cancelSession', async () => { cancels += 1; return { isSuccess: true }; });
+
+    const result = await paymentService.initiateOnlinePayment(
+        VENDOR, CUSTOMER, order._id, 'shop.test', { isPaymentGatewayFeatureOn: true }, { paymentGateway: 'razorpay' }, {}
+    );
+
+    assert.equal(result.statusCode, 409);
+    assert.equal(cancels, 1);
+});
+
+test('switching to cash on delivery closes the open link; refused if it was just paid', async (t) => {
+    if (skipUnlessDb(t)) return;
+    let cancels = 0;
+    stub('verifyTransaction', openAtGateway);
+    stub('cancelSession', async () => { cancels += 1; return { isSuccess: true }; });
+
+    const open = await createOrderWithOpenLink();
+    const switched = await paymentService.selectCashOnDelivery(VENDOR, CUSTOMER, open.order._id);
+    assert.equal(switched.isSuccess, true);
+    assert.equal(cancels, 1);
+    assert.equal((await Order.findById(open.order._id)).payment.method, 'COD');
+    assert.equal((await PaymentTransaction.findById(open.attempt._id)).transactionStatus, 'FAILED');
+
+    // Someone else's order: their link is left alone.
+    const other = await createOrderWithOpenLink();
+    const foreign = await paymentService.selectCashOnDelivery(VENDOR, id(), other.order._id);
+    assert.equal(foreign.statusCode, 404);
+    assert.equal(cancels, 1);
+
+    stub('verifyTransaction', async () => ({ isSuccess: true, isPaid: true, amount: 1000, currencyCode: 'INR', transactionRef: 'pay_JUSTPAID' }));
+    const refused = await paymentService.selectCashOnDelivery(VENDOR, CUSTOMER, other.order._id);
+    assert.equal(refused.statusCode, 409);
+    const paid = await Order.findById(other.order._id);
+    assert.equal(paid.payment.status, 'PAID');
+    assert.equal(paid.payment.method, 'ONLINE');
+});
+
+test('choosing Payment at Delivery closes the open link; refused when it cannot be cancelled', async (t) => {
+    if (skipUnlessDb(t)) return;
+    const realLoad = orderStepService.loadOrderStepMaster;
+    const realActions = orderStepService.getAvailableActions;
+    orderStepService.loadOrderStepMaster = async () => ({ steps: [] });
+    orderStepService.getAvailableActions = () => [{
+        code: 'PAYMENT_AT_DELIVERY', type: orderStepService.ACTION_TYPES.PAYMENT_AT_DELIVERY, step: { sequence: 2 }
+    }];
+    t.after(() => {
+        orderStepService.loadOrderStepMaster = realLoad;
+        orderStepService.getAvailableActions = realActions;
+    });
+    const advance = (order) => orderService.advanceOrderStep(VENDOR, ADMIN, order._id, 'PAYMENT_AT_DELIVERY', null, {}, {}, {});
+
+    stub('verifyTransaction', openAtGateway);
+    stub('cancelSession', async () => ({ isSuccess: false, message: 'Razorpay is down.' }));
+    const stuck = await createOrderWithOpenLink();
+    assert.equal((await advance(stuck.order)).statusCode, 502);
+    assert.equal((await Order.findById(stuck.order._id)).isPaymentAtDelivery, false);
+
+    stub('cancelSession', async () => ({ isSuccess: true }));
+    const open = await createOrderWithOpenLink();
+    assert.equal((await advance(open.order)).isSuccess, true);
+    assert.equal((await Order.findById(open.order._id)).isPaymentAtDelivery, true);
+    assert.equal((await PaymentTransaction.findById(open.attempt._id)).transactionStatus, 'FAILED');
+});
+
+// A store whose workflow is Placed -> Payment Received -> Delivered.
+const withPaymentStep = (t) => {
+    const real = { ...orderStepService };
+    orderStepService.loadOrderStepMaster = async () => ({ steps: [] });
+    orderStepService.getAvailableActions = () => [{
+        code: 'PAY', type: orderStepService.ACTION_TYPES.NEXT, step: { _id: id(), code: 'PAY', name: 'Payment Received', sequence: 2 }
+    }];
+    orderStepService.enterNextFlowStep = (order, step) => {
+        order.currentStepId = step._id;
+        order.currentStepCode = step.code;
+        order.currentStepName = step.name;
+        order.currentStepSequence = step.sequence;
+        orderStepService.markPaymentPaid(order);
+    };
+    t.after(() => Object.assign(orderStepService, real));
+};
+const moveToPaymentStep = (order) => orderService.advanceOrderStep(VENDOR, ADMIN, order._id, 'PAY', 'cash taken', {}, {}, {});
+
+test('a step that marks the order paid by hand closes the open link first', async (t) => {
+    if (skipUnlessDb(t)) return;
+    withPaymentStep(t);
+    stub('verifyTransaction', openAtGateway);
+    stub('cancelSession', async () => ({ isSuccess: false, message: 'Razorpay is down.' }));
+    const stuck = await createOrderWithOpenLink();
+    assert.equal((await moveToPaymentStep(stuck.order)).statusCode, 502);
+    assert.equal((await Order.findById(stuck.order._id)).payment.status, 'PENDING');
+
+    stub('cancelSession', async () => ({ isSuccess: true }));
+    const open = await createOrderWithOpenLink();
+    assert.equal((await moveToPaymentStep(open.order)).isSuccess, true);
+    const moved = await Order.findById(open.order._id);
+    assert.equal(moved.payment.status, 'PAID');
+    assert.equal(moved.remarks, 'cash taken');
+    assert.equal((await PaymentTransaction.findById(open.attempt._id)).transactionStatus, 'FAILED');
+
+    // Already paid online: the move goes ahead and keeps the gateway's payment.
+    stub('verifyTransaction', async () => ({ isSuccess: true, isPaid: true, amount: 1000, currencyCode: 'INR', transactionRef: 'pay_ONLINE' }));
+    const paid = await createOrderWithOpenLink();
+    assert.equal((await moveToPaymentStep(paid.order)).isSuccess, true);
+    const kept = await Order.findById(paid.order._id);
+    assert.equal(kept.payment.transactionId, 'pay_ONLINE');
+    assert.equal(kept.currentStepCode, 'PAY');
+
+    // An expired link is closed without leaving the order FAILED, so it is still marked paid.
+    stub('verifyTransaction', async () => ({ isSuccess: true, isPaid: false, isPending: false, statusMessage: 'expired' }));
+    const expired = await createOrderWithOpenLink();
+    assert.equal((await moveToPaymentStep(expired.order)).isSuccess, true);
+    assert.equal((await Order.findById(expired.order._id)).payment.status, 'PAID');
+});
+
+const paidAs = (transactionRef, amount = 1000) => async () => ({ isSuccess: true, isPaid: true, amount, currencyCode: 'INR', transactionRef });
+const ageAttempt = (attempt, minutes) => PaymentTransaction.collection.updateOne(
+    { _id: attempt._id }, { $set: { createdAt: new Date(Date.now() - minutes * 60 * 1000) } }
+);
+
+test('background check records a payment whose webhook never came', async (t) => {
+    if (skipUnlessDb(t)) return;
+    await PaymentTransaction.deleteMany({});
+    stub('verifyTransaction', paidAs('pay_LATE'));
+    const { order, attempt } = await createOrderWithOpenLink();
+    await ageAttempt(attempt, 10);
+    await paymentService.reconcileOpenPayments();
+    assert.equal((await Order.findById(order._id)).payment.status, 'PAID');
+});
+
+test('a second payment is flagged and can be refunded once, leaving the order payment alone', async (t) => {
+    if (skipUnlessDb(t)) return;
+    const { order, attempt } = await createOrderWithOpenLink({
+        payment: { method: 'ONLINE', gateway: 'razorpay', status: 'PAID', transactionId: 'pay_FIRST', amount: 1000 }
+    });
+    stub('verifyTransaction', paidAs('pay_SECOND'));
+    await paymentService.getPaymentStatus(VENDOR, CUSTOMER, order._id);
+
+    const before = await paymentRefundService.fetchRefundsForOrder(VENDOR, order._id);
+    assert.deepEqual(before.meta.alerts.map((alert) => [alert.type, alert.paymentRef]), [['DUPLICATE', 'pay_SECOND']]);
+
+    const calls = [];
+    stub('refund', async (args) => { calls.push(args); return { isSuccess: true, refundStatus: 'PENDING', gatewayRefundRef: 'rfnd_dup', raw: {} }; });
+    const done = await paymentRefundService.refundExtraPayment({ vendorId: VENDOR, adminUserId: ADMIN, transactionId: attempt._id });
+    await paymentRefundService.refundExtraPayment({ vendorId: VENDOR, adminUserId: ADMIN, transactionId: attempt._id });
+    assert.equal(done.isSuccess, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].paymentRef, 'pay_SECOND');
+
+    const after = await Order.findById(order._id);
+    assert.equal(after.payment.status, 'PAID');
+    assert.equal(after.payment.transactionId, 'pay_FIRST');
+    assert.equal((await paymentRefundService.fetchRefundsForOrder(VENDOR, order._id)).meta.alerts.length, 0);
+});
+
+test('a refund that failed after it was accepted can be sent again', async (t) => {
+    if (skipUnlessDb(t)) return;
+    const order = await createOrder({ currentStepCode: 'REFUNDED', currentStepName: 'Refunded' });
+    const failed = await PaymentRefund.create({
+        vendorId: VENDOR, orderId: order._id, source: 'ORDER', sourceId: order._id,
+        idempotencyKey: `ORDER:${order._id}:pay_TEST1`, gateway: 'razorpay', gatewayPaymentRef: 'pay_TEST1',
+        amount: 1000, currencyCode: 'INR', refundStatus: 'FAILED', attempts: 1
+    });
+    const listed = await paymentRefundService.fetchRefundsForOrder(VENDOR, order._id);
+    assert.equal(listed.meta.refunds[0].canRetry, true);
+
+    stub('refund', async () => ({ isSuccess: true, refundStatus: 'PROCESSED', gatewayRefundRef: 'rfnd_again', raw: {} }));
+    const result = await paymentRefundService.retryRefund({ vendorId: VENDOR, adminUserId: ADMIN, refundId: failed._id });
+    assert.equal(result.isSuccess, true);
+    const after = await Order.findById(order._id);
+    assert.equal(after.payment.status, 'REFUNDED');
+    assert.equal(after.payment.refundedAmount, 1000);
+    const again = await paymentRefundService.retryRefund({ vendorId: VENDOR, adminUserId: ADMIN, refundId: failed._id });
+    assert.equal(again.statusCode, 409);
+});
+
+test('a cancelled or refunded order cannot switch payment method', async (t) => {
+    if (skipUnlessDb(t)) return;
+    const cancelled = await createOrder({ payment: { status: 'PENDING' }, cancelledAt: new Date() });
+    assert.equal((await paymentService.selectCashOnDelivery(VENDOR, CUSTOMER, cancelled._id)).statusCode, 409);
+    const refunded = await createOrder({ payment: { method: 'ONLINE', status: 'PARTIALLY_REFUNDED', amount: 1000 } });
+    assert.equal((await paymentService.selectCashOnDelivery(VENDOR, CUSTOMER, refunded._id)).statusCode, 409);
+});
+
+test('a failed online payment is still marked paid when the money is collected by hand', () => {
+    const order = { grandTotal: 500, payment: { status: 'FAILED' } };
+    assert.equal(orderStepService.markPaymentPaid(order), true);
+    assert.equal(order.payment.status, 'PAID');
+});
+
+test('unpaid online orders are cancelled after the limit, unless paid or recently tried', async (t) => {
+    if (skipUnlessDb(t)) return;
+    await Order.deleteMany({});
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    const shippingAddressSnapshot = { roomNo: '1', building: 'B', addressInWords: 'Street', countryName: 'India', stateName: 'Maharashtra', pincode: '400001' };
+    const unpaid = { isPlacedByAdmin: false, userId: CUSTOMER, orderPlacedAt: hourAgo, shippingAddressSnapshot };
+    stub('verifyTransaction', openAtGateway);
+    stub('cancelSession', async () => ({ isSuccess: true }));
+
+    const stale = await createOrderWithOpenLink(unpaid);
+    await ageAttempt(stale.attempt, 60);
+    const recent = await createOrderWithOpenLink(unpaid);
+
+    const count = await orderService.cancelUnpaidOnlineOrders(30, async () => ({ companyMasterData: {}, websiteMasterData: {}, companySettingsData: {} }));
+    assert.equal(count, 1);
+    const closed = await Order.findById(stale.order._id);
+    assert.equal(closed.currentStepCode, 'CANCELLED');
+    assert.ok(closed.cancelledAt);
+    assert.equal((await Order.findById(recent.order._id)).cancelledAt, null);
 });

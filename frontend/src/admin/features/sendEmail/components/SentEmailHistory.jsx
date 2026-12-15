@@ -24,6 +24,8 @@ const describeSelection = (selection = {}) => {
   return parts.join(' + ');
 };
 
+const describePurpose = (sentEmail) => (sentEmail.isPromotional ? 'Promotional' : 'Service message');
+
 /** One sent email: body, files and every recipient's result. */
 const SentEmailDetail = ({ sentEmail }) => (
   <div className="space-y-5 text-sm">
@@ -31,6 +33,12 @@ const SentEmailDetail = ({ sentEmail }) => (
       <p><span className={theme.text.muted}>Sent by:</span> {sentEmail.sentByName || '-'}</p>
       <p><span className={theme.text.muted}>When:</span> {formatDateTime(sentEmail.createdAt)}</p>
       <p><span className={theme.text.muted}>To:</span> {describeSelection(sentEmail.recipientSelection)}</p>
+      <p><span className={theme.text.muted}>Type:</span> {describePurpose(sentEmail)}</p>
+      {sentEmail.recipientSelection?.optedOutCount > 0 && (
+        <p>
+          <span className={theme.text.muted}>Left out:</span> {sentEmail.recipientSelection.optedOutCount} customer(s) who haven&apos;t agreed to marketing emails
+        </p>
+      )}
       <p>
         <span className={theme.text.muted}>Result:</span> {sentEmail.sentCount} sent, {sentEmail.failedCount} failed, {sentEmail.skippedCount} skipped
       </p>
@@ -140,7 +148,7 @@ const SentEmailHistory = ({ refreshKey = 0 }) => {
   const columns = [
     { key: 'createdAt', label: 'Sent', render: (row) => formatDateTime(row.createdAt) },
     { key: 'subject', label: 'Subject', render: (row) => <span className={`font-medium ${theme.text.heading}`}>{row.subject}</span> },
-    { key: 'to', label: 'To', render: (row) => <span className={theme.text.body}>{describeSelection(row.recipientSelection)} ({row.recipientCount})</span> },
+    { key: 'to', label: 'To', render: (row) => <span className={theme.text.body}>{describeSelection(row.recipientSelection)} ({row.recipientCount}){row.isPromotional ? ' · Promotional' : ''}</span> },
     {
       key: 'result',
       label: 'Result',

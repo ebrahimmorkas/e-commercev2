@@ -66,6 +66,8 @@ const formatOwnReview = (reviewDoc) => {
             productId: encodeIfPresent(review.productId),
             orderId: encodeIfPresent(review.orderId),
             ...formatContentFields(review),
+            // An approved version is live. Stays true while a later edit waits.
+            isApproved: !!review.publishedContent,
             variantName: review.variantName || null,
             sizeName: review.sizeName || null,
             isVerifiedPurchase: !!review.isVerifiedPurchase,

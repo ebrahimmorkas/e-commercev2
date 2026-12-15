@@ -5,6 +5,7 @@ const { generateAccessToken, generateRefreshToken, verifyRefreshToken, hashToken
 const common = require('../utils/common');
 const cartService = require('./cartService');
 const userLocationService = require('./userLocationService');
+const consentService = require('./consentService');
 const logger = require('../utils/logger');
 require('dotenv').config({ quiet: true });
 
@@ -19,7 +20,7 @@ const getUserCount = async (vendorId) => {
     }
 };
 
-const registerUser = async ({ vendorId, name, username, email, phone_no, whatsapp_no, password, country, state, city, isTaxRegistered, businessFullName, trn }, companyMasterData, isCityOptional = false) => {
+const registerUser = async ({ vendorId, name, username, email, phone_no, whatsapp_no, password, country, state, city, isTaxRegistered, businessFullName, trn, marketingConsent, consentContext }, companyMasterData, isCityOptional = false) => {
     try {
         // country/state/city are ids picked from the vendor's allowed countries.
         // city may be empty when the vendor has "Make City Optional" on.
@@ -56,8 +57,30 @@ const registerUser = async ({ vendorId, name, username, email, phone_no, whatsap
             isTaxRegistered: isTaxRegistered === true,
             // Only present for a tax-registered signup; undefined keeps them off the document.
             businessFullName: isTaxRegistered === true ? businessFullName : undefined,
-            trn: isTaxRegistered === true ? trn : undefined
+            trn: isTaxRegistered === true ? trn : undefined,
+            // Opt-in only: a channel is on solely when the customer ticked it.
+            marketingConsent: {
+                email: marketingConsent?.email === true,
+                sms: marketingConsent?.sms === true,
+                whatsapp: marketingConsent?.whatsapp === true
+            }
         });
+
+        // Terms/Privacy acceptance and any marketing opt-ins go into the consent ledger.
+        // An account must never exist without its acceptance record, so if this fails the
+        // new user is removed again and the error surfaces (the customer can simply retry).
+        try {
+            await consentService.recordRegistrationConsents({
+                vendorId,
+                userId: user._id,
+                settings: consentContext?.settings,
+                marketing: marketingConsent || {},
+                ctx: consentContext
+            });
+        } catch (consentErr) {
+            await User.deleteOne({ _id: user._id });
+            throw consentErr;
+        }
 
         return common.returnResult(true, 201, `User registered successfully`, {
             user: { _id: user._id, name: user.name, username: user.username, email: user.email }

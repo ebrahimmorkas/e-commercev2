@@ -57,6 +57,9 @@ const EMPTY_REGISTER_FORM = {
   isTaxRegistered: false,
   businessFullName: '',
   trn: '',
+  // Never pre-ticked: accepting the Terms & Privacy Policy has to be an active choice.
+  // (Marketing consent is not asked at signup - the customer opts in from Privacy & communication.)
+  acceptedTerms: false,
 };
 
 const EMPTY_RESET_FORM = { email: '', otp: '', newPassword: '', confirmPassword: '' };
@@ -265,6 +268,10 @@ const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!registerForm.acceptedTerms) {
+      setError('Please accept the Terms & Conditions to create your account.');
+      return;
+    }
     setLoading(true);
 
     // whatsapp_no is optional on the backend (backend/models/User.js) but
@@ -661,6 +668,24 @@ const AuthModal = ({ isOpen, onClose, initialMode = 'login' }) => {
             required
             disabled={loading}
           />
+          <div className="pt-1">
+            <label className="flex items-start gap-2 text-sm text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={registerForm.acceptedTerms}
+                onChange={(e) => setRegisterForm((f) => ({ ...f, acceptedTerms: e.target.checked }))}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-amber-600 cursor-pointer"
+                required
+                disabled={loading}
+              />
+              <span>
+                I have read and agree to the{' '}
+                <a href="/terms-and-conditions" target="_blank" rel="noopener noreferrer" className="font-semibold text-amber-600 hover:text-amber-700 underline">Terms &amp; Conditions</a>{' '}
+                and the{' '}
+                <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="font-semibold text-amber-600 hover:text-amber-700 underline">Privacy Policy</a>.
+              </span>
+            </label>
+          </div>
           <button
             type="submit"
             disabled={loading}

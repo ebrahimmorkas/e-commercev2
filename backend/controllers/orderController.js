@@ -680,7 +680,7 @@ const updateOrderShippingAddress = async (req, res) => {
         }
 
         const body = { ...req.body, addressId: decodeIfPresent(req.body.addressId) };
-        const result = await orderService.updateOrderShippingAddress(vendorId, req.user._id, id, body);
+        const result = await orderService.updateOrderShippingAddress(vendorId, req.user._id, id, body, req.companySettingsData);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }

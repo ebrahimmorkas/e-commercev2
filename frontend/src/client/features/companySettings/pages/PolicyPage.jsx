@@ -27,7 +27,7 @@ const PolicyPage = ({ link, onBack }) => {
           <Spinner size="lg" />
         </div>
       ) : (
-        <PolicyContent html={companySettings?.[link.key]} />
+        <PolicyContent html={companySettings?.[link.key]} policyKey={link.key} />
       )}
     </div>
   );

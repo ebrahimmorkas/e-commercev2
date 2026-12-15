@@ -47,8 +47,11 @@ export const useSendEmail = () => {
   const send = async (fields, files) => {
     setSending(true);
     try {
-      await sendEmailApi.sendEmail(fields, files);
-      toast.success('Your email is being sent. You can follow it in the History tab.');
+      const result = await sendEmailApi.sendEmail(fields, files);
+      const optedOut = result?.sentEmail?.recipientSelection?.optedOutCount || 0;
+      toast.success(optedOut > 0
+        ? `Your email is being sent. ${optedOut} customer(s) were left out because they haven't agreed to marketing emails. You can follow it in the History tab.`
+        : 'Your email is being sent. You can follow it in the History tab.');
       setHistoryVersion((v) => v + 1);
       return true;
     } catch (err) {

@@ -24,6 +24,9 @@ const sendEmailSchema = Joi.object({
     // Addresses typed in (only people outside the store need
     // isSendingEmailToUsersOutOfStoreAllowed - checked in the service).
     externalEmails: emailList('Email addresses', 500),
+    // Promotional = marketing (only customers who agreed to marketing email, with an
+    // unsubscribe link); false = a service message about an order or account.
+    isPromotional: Joi.boolean().default(true).label('Promotional email'),
 
     includeCompanyCcList: Joi.boolean().default(true).label('Include Company Settings CC list'),
     includeCompanyBccList: Joi.boolean().default(true).label('Include Company Settings BCC list'),

@@ -1,4 +1,5 @@
 const EmailLog = require('../models/EmailLog');
+const marketingEmailConsentService = require('./marketingEmailConsentService');
 const CompanyMaster = require('../models/CompanyMaster');
 const WebsiteMaster = require('../models/WebsiteMaster');
 const CompanySettings = require('../models/CompanySettings');
@@ -228,7 +229,11 @@ const sendEmail = async ({
     // Per-email limits that replace the CompanyMaster ones for this send -
     // { maxAttachments, maxAttachmentSizeMB, maxImages, maxImageSizeMB }
     // (used by the Send Email module). Extensions still come from CompanyMaster.
-    limits = null
+    limits = null,
+    // Marketing emails: { url, storeName } - adds the "unsubscribe" footer
+    // (marketingEmailConsentService) AFTER the content rules are checked, since
+    // the link is the platform's, not something the vendor put in the email.
+    unsubscribe = null
 }) => {
     try {
         if (!module) {
@@ -261,6 +266,10 @@ const sendEmail = async ({
             if (!contentCheck.isSuccess) {
                 return contentCheck;
             }
+        }
+
+        if (unsubscribe && unsubscribe.url) {
+            ({ html, text } = marketingEmailConsentService.appendUnsubscribeFooter({ html, text, url: unsubscribe.url, storeName: unsubscribe.storeName }));
         }
 
         const limitData = limits

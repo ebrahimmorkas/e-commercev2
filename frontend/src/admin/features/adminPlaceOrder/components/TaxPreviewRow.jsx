@@ -1,3 +1,5 @@
+import { buildTaxRows, hasGstSplit } from '../../../../utils/taxRows';
+
 /**
  * The Tax row (plus a one-line note) of an admin order summary - Place Order
  * and Edit Order. Shows the admin's typed amount when tax is entered manually,
@@ -33,7 +35,10 @@ const TaxPreviewRow = ({ preview, loading, error, isManual, manualAmount, isTaxO
     note = error;
   } else if (preview) {
     value = formatMoney(preview.totalTaxAmount);
-    const names = (preview.taxes || []).map((tax) => tax.taxName).join(', ');
+    // Indian GST: the CGST/SGST (or IGST) split with amounts, instead of just the tax names.
+    const names = hasGstSplit(preview.taxes)
+      ? buildTaxRows(preview.taxes).map((row) => `${row.label} ${formatMoney(row.amount)}`).join(' + ')
+      : (preview.taxes || []).map((tax) => tax.taxName).join(', ');
     if (preview.isLocationMissing) {
       note = "No tax: the customer's location is unknown and no Store Country is set in Company Settings.";
     } else if (preview.isStoreLocation) {

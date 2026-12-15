@@ -96,6 +96,13 @@ const GeneralInfoSection = ({ draft, onChange, errors = {}, companyMaster = null
             searchable
           />
         </div>
+        {/* Indian GST: the store's state decides CGST + SGST (same state) vs IGST (another state). */}
+        {draft.storeCountryId && !draft.storeStateId
+          && countryOptions.find((option) => option.value === draft.storeCountryId)?.label === 'India' && (
+          <p className="text-xs text-amber-600 mt-2">
+            Select the Store State. Without it, GST can&apos;t be split into CGST + SGST or IGST on orders and invoices.
+          </p>
+        )}
       </div>
 
       <div className="pt-4 border-t border-gray-100">

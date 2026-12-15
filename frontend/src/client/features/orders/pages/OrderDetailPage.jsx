@@ -14,6 +14,7 @@ import { useAuth } from '../../auth/hooks/useAuth';
 import OrderStatusTimeline from '../components/OrderStatusTimeline';
 import OrderItems from '../components/OrderItems';
 import { formatOrderMoney, formatOrderShipping, formatOrderDate, isOrderCancellable } from '../utils/formatOrder';
+import { buildTaxRows, orderTaxEntries, hasGstSplit } from '../../../../utils/taxRows';
 import { useReviewSettings } from '../../reviews/hooks/useReviewSettings';
 import { useMyOrderReviewStatus } from '../../reviews/hooks/useMyReviewStatus';
 import ReviewFormModal from '../../reviews/components/ReviewFormModal';
@@ -51,7 +52,7 @@ const AddressBlock = ({ title, snapshot }) => {
  * orderController.js's getMyOrderById) - a 403 from that feature check
  * renders StatusErrorPage's dedicated 403 view below.
  */
-const OrderDetailPage = ({ orderId, onBack, onGoHome }) => {
+const OrderDetailPage = ({ orderId, onBack, onGoHome, onOpenProduct }) => {
   const { order, loading, error, statusCode, cancelling, reload, cancel } = useOrder(orderId);
   const toast = useToast();
   const { download: downloadInvoice, downloading: downloadingInvoice } = useInvoiceDownload(downloadMyInvoice);
@@ -77,11 +78,16 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome }) => {
   const [reviewForm, setReviewForm] = useState(null); // { item, review? }
 
   const handlePayNow = async () => {
-    // Switching an order that was on Cash on Delivery over to QR / bank transfer;
-    // best effort - the details are shown either way.
-    if (order.payment?.method !== 'ONLINE') {
-      await selectManualTransfer(order._id).then(reload).catch(() => {});
+    // Always told to the server, even when already "online": it closes a gateway
+    // payment page left open. The details are only shown when it agrees.
+    try {
+      await selectManualTransfer(order._id);
+    } catch (err) {
+      toast.error(err.message || 'Could not switch the payment method. Please try again.');
+      reload();
+      return;
     }
+    reload();
     setPayOpen(true);
   };
 
@@ -131,18 +137,21 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome }) => {
     );
   }
 
+  // The invoice is offered only once the money is in (a refunded order was paid, so it keeps it).
+  const isAwaitingPayment = !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.payment?.status);
+
   // Offered until the store marks the payment complete. Not on a cancelled order,
   // nor while the shipping charge is still to be added (the total is incomplete).
   const canPayNow =
     !!paymentOptions?.online &&
-    order.payment?.status !== 'PAID' &&
+    isAwaitingPayment &&
     !order.cancelledAt &&
     !order.shippingPriceBreakdown?.isShippingPending;
   // Same rules, through the payment gateway. Not on an order already refunded.
   const gateway = paymentOptions?.gateway || null;
   const canPayWithGateway =
     !!gateway &&
-    !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.payment?.status) &&
+    isAwaitingPayment &&
     !order.cancelledAt &&
     !order.shippingPriceBreakdown?.isShippingPending;
 
@@ -163,7 +172,7 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome }) => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* Decided by the server: feature on, order invoiceable (older orders and never-invoiced cancelled orders are not). */}
-          {order.invoiceDownloadable && (
+          {order.invoiceDownloadable && !isAwaitingPayment && (
             <button
               type="button"
               onClick={() => downloadInvoice(order._id)}
@@ -214,6 +223,12 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome }) => {
         </div>
       </div>
 
+      {order.invoiceDownloadable && isAwaitingPayment && !order.isClosed && (
+        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Complete the payment to download your invoice.
+        </p>
+      )}
+
       <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
         <div className={`md:col-span-2 rounded-xl border p-4 sm:p-5 ${theme.card.background} ${theme.card.border}`}>
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-4">Status</h2>
@@ -239,6 +254,7 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome }) => {
             <div className="mt-6 pt-6 border-t border-slate-200">
               <OrderItems
                 order={order}
+                onOpenProduct={onOpenProduct}
                 reviewsByProductId={reviewsByProductId}
                 onWriteReview={(item) => setReviewForm({ item })}
                 onEditReview={(item, review) => setReviewForm({ item, review })}
@@ -275,7 +291,12 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome }) => {
             {order.totalFreeCashAmount > 0 && (
               <SummaryRow label="Free cash used" value={`- ${formatOrderMoney(order, order.totalFreeCashAmount)}`} />
             )}
-            <SummaryRow label="Tax" value={formatOrderMoney(order, order.totalTaxAmount)} />
+            {/* Indian GST: one row per CGST/SGST/IGST part instead of a single Tax row. */}
+            {hasGstSplit(orderTaxEntries(order))
+              ? buildTaxRows(orderTaxEntries(order)).map((row) => (
+                <SummaryRow key={row.key} label={row.label} value={formatOrderMoney(order, row.amount)} />
+              ))
+              : <SummaryRow label="Tax" value={formatOrderMoney(order, order.totalTaxAmount)} />}
             <SummaryRow label="Shipping" value={formatOrderShipping(order)} />
             {order.shippingPriceBreakdown?.isShippingPending && (
               <p className="text-xs text-slate-500">Shipping price will be manually calculated by admin.</p>

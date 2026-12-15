@@ -17,6 +17,8 @@ import OrdersPage from './features/orders/pages/OrdersPage';
 import OrderDetailPage from './features/orders/pages/OrderDetailPage';
 import PaymentResultPage from './features/orders/pages/PaymentResultPage';
 import AddressesPage from './features/address/pages/AddressesPage';
+import PrivacySettingsPage from './features/consent/pages/PrivacySettingsPage';
+import UnsubscribePage from './features/consent/pages/UnsubscribePage';
 import { useToast } from '../components/common/Toast';
 import EmptyState from '../components/common/EmptyState/EmptyState';
 import NotFoundPage from './components/errors/NotFoundPage';
@@ -81,6 +83,9 @@ const parseRoute = () => {
   }
   if (path === '/orders') return { type: 'orders' };
   if (path === '/addresses') return { type: 'addresses' };
+  if (path === '/privacy-settings') return { type: 'privacy-settings' };
+  // From the link in a marketing email - works signed in or not.
+  if (path === '/unsubscribe') return { type: 'unsubscribe', token: (new URLSearchParams(window.location.search).get('token') || '').trim() };
   if (path === '/blog' || path === '/blog/') return { type: 'blog' };
   const blogSlug = path.match(BLOG_POST_PATH_RE)?.[1];
   if (blogSlug) return { type: 'blog-post', slug: blogSlug };
@@ -229,6 +234,7 @@ const ClientApp = () => {
   const openCheckout = () => navigate('/checkout', { type: 'checkout' });
   const openOrders = () => navigate('/orders', { type: 'orders' });
   const openAddresses = () => navigate('/addresses', { type: 'addresses' });
+  const openPrivacySettings = () => navigate('/privacy-settings', { type: 'privacy-settings' });
   const openOrderDetail = (id) => navigate(`/orders/${id}`, { type: 'order-detail', id });
   const openPolicyPage = (link) => navigate(link.path, { type: 'policy', link });
   const openBlog = () => navigate('/blog', { type: 'blog' });
@@ -241,7 +247,7 @@ const ClientApp = () => {
   const handleLogout = () => {
     logout();
     setDeliveryAddressId(null);
-    if (route.type === 'checkout' || route.type === 'orders' || route.type === 'order-detail' || route.type === 'addresses' || route.type === 'payment-result')
+    if (['checkout', 'orders', 'order-detail', 'addresses', 'privacy-settings', 'payment-result'].includes(route.type))
       goHome();
   };
 
@@ -259,6 +265,14 @@ const ClientApp = () => {
       return;
     }
     openAddresses();
+  };
+
+  const handlePrivacySettingsClick = () => {
+    if (!isAuthenticated) {
+      setAuthModalOpen(true);
+      return;
+    }
+    openPrivacySettings();
   };
 
   const addItemToCart = async ({ productId: itemProductId, variantId, sizeId }) => {
@@ -357,6 +371,7 @@ const ClientApp = () => {
           onLogout={handleLogout}
           onOrdersClick={handleOrdersClick}
           onAddressesClick={handleAddressesClick}
+          onPrivacySettingsClick={handlePrivacySettingsClick}
           onSearch={handleSearch}
           onProductSelect={openProduct}
           onSearchPanelChange={setSearchPanelOpen}
@@ -440,8 +455,9 @@ const ClientApp = () => {
         {(route.type === 'checkout' ||
           route.type === 'orders' ||
           route.type === 'order-detail' ||
-          route.type === 'payment-result' ||
-          route.type === 'addresses') &&
+          route.type === 'addresses' ||
+          route.type === 'privacy-settings' ||
+          route.type === 'payment-result') &&
           !isAuthenticated && (
             <SignInGate onBack={goHome} onSignIn={() => setAuthModalOpen(true)} />
           )}
@@ -460,11 +476,15 @@ const ClientApp = () => {
         )}
         {route.type === 'orders' && isAuthenticated && <OrdersPage onBack={goHome} onOpenOrder={openOrderDetail} />}
         {route.type === 'addresses' && isAuthenticated && <AddressesPage onBack={goHome} />}
+        {route.type === 'privacy-settings' && isAuthenticated && <PrivacySettingsPage onBack={goHome} />}
+        {route.type === 'unsubscribe' && (
+          <UnsubscribePage token={route.token} onGoHome={goHome} onOpenPreferences={isAuthenticated ? openPrivacySettings : undefined} />
+        )}
         {route.type === 'payment-result' && isAuthenticated && (
           <PaymentResultPage orderId={route.orderId} onViewOrder={openOrderDetail} onGoHome={goHome} />
         )}
         {route.type === 'order-detail' && isAuthenticated && (
-          <OrderDetailPage orderId={route.id} onBack={openOrders} onGoHome={goHome} />
+          <OrderDetailPage orderId={route.id} onBack={openOrders} onGoHome={goHome} onOpenProduct={openProduct} />
         )}
         <div hidden={route.type === 'product'}>
         {listView?.type === 'products' && (

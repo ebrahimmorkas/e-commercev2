@@ -166,8 +166,25 @@ const buildInfoBox = (invoice, document = 'invoice') => {
     };
 };
 
+// Indian GST split columns, in print order. An invoice without a gstSupplyType has none (one tax column).
+const GST_COMPONENT_ORDER = ['CGST', 'SGST', 'UTGST', 'IGST'];
+const gstComponentLabels = (invoice) => {
+    if (!invoice.gstSupplyType) return [];
+    const labels = new Set();
+    (invoice.lines || []).forEach((line) => (line.taxComponents || []).forEach((component) => labels.add(component.label)));
+    return GST_COMPONENT_ORDER.filter((labelName) => labels.has(labelName));
+};
+const findComponent = (components, labelName) => (components || []).find((component) => component.label === labelName) || null;
+
+// A GST split cell: the amount, with its rate in small print underneath ("-" when the line has none).
+const componentCell = (component, money) => (component
+    ? { stack: [{ text: money(component.amount) }, { text: `@ ${component.rate}%`, fontSize: 6.5, color: COLORS.muted }], alignment: 'right' }
+    : { text: '-', alignment: 'right' });
+
 // imageKeys[i] is the pdfmake image name for line i (or null) - the column only exists when at least one line has a picture.
 const buildItemsTable = (invoice, money, imageKeys = []) => {
+    const componentLabels = gstComponentLabels(invoice);
+    if (componentLabels.length > 0) return buildGstItemsTable(invoice, money, imageKeys, componentLabels);
     const hasImages = imageKeys.some(Boolean);
     const tax = invoice.taxLabel;
     const code = invoice.currencyCode;
@@ -231,6 +248,74 @@ const buildItemsTable = (invoice, money, imageKeys = []) => {
     };
 };
 
+// The items table of a GST invoice: Taxable Value, then one column per GST component
+// (CGST + SGST/UTGST, or IGST) instead of a single tax column.
+const buildGstItemsTable = (invoice, money, imageKeys, componentLabels) => {
+    const hasImages = imageKeys.some(Boolean);
+    const code = invoice.currencyCode;
+    const head = (title, sub, alignment = 'right') => ({
+        stack: [{ text: title, bold: true }, ...(sub ? [{ text: sub, fontSize: 7, color: COLORS.muted }] : [])],
+        alignment,
+        fillColor: COLORS.headFill
+    });
+
+    const body = [[
+        head('#', null, 'center'),
+        ...(hasImages ? [head('Image', null, 'center')] : []),
+        head('Description of Goods', null, 'left'),
+        head('Qty', null, 'center'),
+        head('Rate', `(${code})`),
+        head('Taxable Value', `(${code})`),
+        ...componentLabels.map((labelName) => head(labelName, `(${code})`)),
+        head('Total', `(${code})`)
+    ]];
+
+    invoice.lines.forEach((line, index) => {
+        body.push([
+            { text: String(index + 1), alignment: 'center' },
+            ...(hasImages
+                ? [imageKeys[index] ? { image: imageKeys[index], fit: [30, 30], alignment: 'center' } : { text: '' }]
+                : []),
+            {
+                stack: [
+                    { text: line.description },
+                    ...(line.sku ? [{ text: `SKU: ${line.sku}`, fontSize: 7, color: COLORS.muted }] : [])
+                ]
+            },
+            { text: String(line.quantity), alignment: 'center' },
+            { text: money(line.unitPrice), alignment: 'right' },
+            { text: money(line.amount), alignment: 'right' },
+            ...componentLabels.map((labelName) => componentCell(findComponent(line.taxComponents, labelName), money)),
+            { text: money(line.total), alignment: 'right' }
+        ]);
+    });
+
+    const sum = (pick) => invoice.lines.reduce((total, line) => total + pick(line), 0);
+    const totalCell = (value, alignment = 'right') => ({ text: value, bold: true, alignment, fillColor: COLORS.totalFill });
+    body.push([
+        totalCell('', 'center'),
+        ...(hasImages ? [totalCell('', 'center')] : []),
+        totalCell('Total', 'left'),
+        totalCell(String(invoice.totals.totalQuantity), 'center'),
+        totalCell(''),
+        totalCell(money(sum((line) => line.amount))),
+        ...componentLabels.map((labelName) => totalCell(money(sum((line) => findComponent(line.taxComponents, labelName)?.amount || 0)))),
+        totalCell(money(sum((line) => line.total)))
+    ]);
+
+    const componentWidths = componentLabels.map(() => (componentLabels.length > 1 ? 50 : 60));
+    return {
+        table: {
+            headerRows: 1,
+            dontBreakRows: true,
+            widths: [16, ...(hasImages ? [36] : []), '*', 28, 50, 58, ...componentWidths, 62],
+            body
+        },
+        layout: boxLayout,
+        fontSize: 8
+    };
+};
+
 const buildTotalsBox = (invoice, money) => {
     const { totals } = invoice;
     const row = (name, value, opts = {}) => [
@@ -244,6 +329,11 @@ const buildTotalsBox = (invoice, money) => {
     if (totals.freeCash > 0) body.push(row('Free Cash applied', `-${money(totals.freeCash)}`));
     if (totals.shipping > 0) body.push(row('Shipping', money(totals.shipping)));
     if (totals.additionalCharges > 0) body.push(row('Additional charges', money(totals.additionalCharges)));
+    // A GST invoice lists the CGST / SGST / IGST totals before the GST total.
+    gstComponentLabels(invoice).forEach((labelName) => {
+        const amount = invoice.lines.reduce((total, line) => total + (findComponent(line.taxComponents, labelName)?.amount || 0), 0);
+        body.push(row(labelName, money(amount)));
+    });
     body.push(row(`${invoice.taxLabel} total`, money(totals.taxTotal)));
     if (totals.adjustment !== 0) body.push(row('Rounding / adjustment', signed(totals.adjustment)));
     if (totals.roundOff) body.push(row('Round off', signed(totals.roundOff)));
@@ -274,18 +364,34 @@ const buildWordsBox = (invoice, document = 'invoice') => ({
 
 const buildTaxSummary = (invoice, money) => {
     const tax = invoice.taxLabel;
+    const componentLabels = gstComponentLabels(invoice);
     const head = (title, alignment = 'right') => ({ text: title, bold: true, alignment, fillColor: COLORS.headFill });
-    const body = [[head(`${tax} %`, 'center'), head(`Taxable Value (${invoice.currencyCode})`), head(`${tax} Amount (${invoice.currencyCode})`)]];
+    const body = [[
+        head(`${tax} %`, 'center'),
+        head(`Taxable Value (${invoice.currencyCode})`),
+        ...componentLabels.map((labelName) => head(`${labelName} (${invoice.currencyCode})`)),
+        head(`${componentLabels.length > 0 ? `Total ${tax}` : `${tax} Amount`} (${invoice.currencyCode})`)
+    ]];
     invoice.taxSummary.forEach((row) => {
-        body.push([{ text: `${row.rate}%`, alignment: 'center' }, { text: money(row.taxableValue), alignment: 'right' }, { text: money(row.taxAmount), alignment: 'right' }]);
+        body.push([
+            { text: `${row.rate}%`, alignment: 'center' },
+            { text: money(row.taxableValue), alignment: 'right' },
+            ...componentLabels.map((labelName) => componentCell(findComponent(row.components, labelName), money)),
+            { text: money(row.taxAmount), alignment: 'right' }
+        ]);
     });
-    const sum = (field) => invoice.taxSummary.reduce((total, row) => total + row[field], 0);
+    const sum = (pick) => invoice.taxSummary.reduce((total, row) => total + pick(row), 0);
     const totalCell = (value, alignment = 'right') => ({ text: value, bold: true, alignment, fillColor: COLORS.totalFill });
-    body.push([totalCell('Total', 'center'), totalCell(money(sum('taxableValue'))), totalCell(money(sum('taxAmount')))]);
+    body.push([
+        totalCell('Total', 'center'),
+        totalCell(money(sum((row) => row.taxableValue))),
+        ...componentLabels.map((labelName) => totalCell(money(sum((row) => findComponent(row.components, labelName)?.amount || 0)))),
+        totalCell(money(sum((row) => row.taxAmount)))
+    ]);
 
     return {
         stack: [
-            { table: { widths: [40, '*', '*'], body }, layout: boxLayout },
+            { table: { widths: [40, '*', ...componentLabels.map(() => '*'), '*'], body }, layout: boxLayout },
             {
                 text: [{ text: `${tax} Amount (in words): `, color: COLORS.muted }, { text: text(invoice.taxAmountInWords), bold: true }],
                 margin: [0, 4, 0, 0]

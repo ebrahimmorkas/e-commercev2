@@ -19,8 +19,10 @@ const invoiceService = require('./invoiceService');
 const adminPlaceOrderService = require('./adminPlaceOrderService');
 const addressService = require('./addressService');
 const currencyService = require('./currencyService');
+const taxCalculationService = require('./taxCalculationService');
 const orderStepService = require('./orderStepService');
 const paymentRefundService = require('./paymentRefundService');
+const paymentService = require('./paymentService');
 const { PAYMENT_REFUND_SOURCES } = require('../constants/paymentGatewayConstants');
 const common = require('../utils/common');
 const logger = require('../utils/logger');
@@ -764,6 +766,8 @@ const releaseClosedOrder = async (order, reason) => {
         await discountUsageService.releaseFirstOrderDiscounts(order.vendorId, order._id, cancelledByCustomer ? order.userId : null);
         // Voids the invoice (if one was issued) and raises its credit note; never fails the close.
         await invoiceService.tryVoidInvoiceForOrder(order, reason);
+        // A payment link the customer left open must not be payable any more.
+        await paymentService.closeOpenPaymentsAfterCancel(order.vendorId, order._id);
     } catch (err) {
         throw err;
     }
@@ -857,6 +861,35 @@ const takePaymentAtDelivery = async (order, paymentStep, adminUserId, remarks) =
     }
 };
 
+// Before a step move that marks the payment received by hand (the payment step,
+// or the delivery that collects it): an open payment link must go first, or the
+// customer could pay a second time. Moves that don't mark it paid leave the link
+// alone. meta.order is the order to carry on with - if the link turns out to
+// have been paid, that payment is already on it and the move goes ahead.
+const closePaymentLinksBeforeMarkingPaid = async (order, nextStep, stepMaster, companySettingsData) => {
+    try {
+        const unchanged = common.returnResult(true, 200, 'No payment link to close.', { order });
+        if (!['PENDING', 'FAILED'].includes(order.payment?.status)) return unchanged;
+
+        // Tried on a copy, so the step rules stay in orderStepService only.
+        const trial = order.toObject();
+        orderStepService.enterNextFlowStep(trial, nextStep, stepMaster, companySettingsData, null);
+        if (trial.payment.status !== 'PAID') return unchanged;
+
+        const closed = await paymentService.closeOpenPaymentsBeforeMethodChange(order.vendorId, order._id, true);
+        // 409 = the customer paid it online: nothing left to close.
+        if (!closed.isSuccess && closed.statusCode !== 409) return closed;
+
+        const fresh = await Order.findById(order._id);
+        if (fresh.currentStepCode !== order.currentStepCode) {
+            return common.returnResult(false, 409, STEP_CONFLICT_MESSAGE);
+        }
+        return common.returnResult(true, 200, 'Payment links closed.', { order: fresh });
+    } catch (err) {
+        throw err;
+    }
+};
+
 const moveOrderToNextStep = async (order, nextStep, stepMaster, adminUserId, remarks, companySettingsData) => {
     try {
         orderStepService.enterNextFlowStep(order, nextStep, stepMaster, companySettingsData, adminUserId, remarks);
@@ -931,7 +964,7 @@ const restartOrderByAdmin = async (order, firstStep, stepMaster, adminUserId, re
 
 const advanceOrderStep = async (vendorId, adminUserId, orderId, targetStepCode, remarks, companyMasterData, websiteMasterData, companySettingsData) => {
     try {
-        const order = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } });
+        let order = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } });
         if (!order) {
             return common.returnResult(false, 404, 'Order not found.');
         }
@@ -956,10 +989,35 @@ const advanceOrderStep = async (vendorId, adminUserId, orderId, targetStepCode, 
                 : 'This order cannot be updated.');
         }
 
+        // The money is now collected at the door, so an open payment link must go.
+        if (action.type === orderStepService.ACTION_TYPES.PAYMENT_AT_DELIVERY) {
+            const paymentLinks = await paymentService.closeOpenPaymentsBeforeMethodChange(vendorId, order._id, true);
+            if (!paymentLinks.isSuccess) {
+                return paymentLinks;
+            }
+            // Closing may have saved the order - carry on from the saved one.
+            const stepCodeBefore = order.currentStepCode;
+            order = await Order.findById(order._id);
+            if (order.currentStepCode !== stepCodeBefore) {
+                return common.returnResult(false, 409, STEP_CONFLICT_MESSAGE);
+            }
+        }
+
         const cleanRemarks = remarks || null;
         // Saved together with the step change (each branch saves the order).
         if (cleanRemarks) {
             order.remarks = cleanRemarks;
+        }
+
+        if (action.type === orderStepService.ACTION_TYPES.NEXT) {
+            const paymentLinks = await closePaymentLinksBeforeMarkingPaid(order, action.step, stepMaster, companySettingsData);
+            if (!paymentLinks.isSuccess) {
+                return paymentLinks;
+            }
+            order = paymentLinks.meta.order;
+            if (cleanRemarks) {
+                order.remarks = cleanRemarks;
+            }
         }
 
         let result;
@@ -1008,6 +1066,11 @@ const advanceOrderStep = async (vendorId, adminUserId, orderId, targetStepCode, 
 const setOrderShippingPrice = async (vendorId, adminUserId, orderId, shippingAmount) => {
     try {
         const amount = Math.round(shippingAmount * 100) / 100;
+
+        const paymentLinks = await paymentService.closeOpenPaymentsBeforeTotalChange(vendorId, orderId);
+        if (!paymentLinks.isSuccess) {
+            return paymentLinks;
+        }
 
         const updated = await Order.findOneAndUpdate(
             {
@@ -1072,6 +1135,11 @@ const updateOrderShippingPrice = async (vendorId, adminUserId, orderId, shipping
     try {
         const amount = Math.round(shippingAmount * 100) / 100;
 
+        const paymentLinks = await paymentService.closeOpenPaymentsBeforeTotalChange(vendorId, orderId);
+        if (!paymentLinks.isSuccess) {
+            return paymentLinks;
+        }
+
         const updated = await Order.findOneAndUpdate(
             {
                 _id: orderId,
@@ -1133,8 +1201,40 @@ const updateOrderShippingPrice = async (vendorId, adminUserId, orderId, shipping
 | The order keeps its own address snapshot, so switching to one of the
 | customer's saved addresses re-snapshots it, and a typed address lives only
 | on the order (adminEnteredAddress) - neither touches the customer's address
-| book. Shipping price and tax are NOT recalculated by an address change.
+| book. Shipping price and tax are NOT recalculated by an address change -
+| only the Indian GST split follows the new state (resplitOrderGst).
 */
+
+// The order's GST split redone for a new delivery location: CGST + SGST <->
+// IGST. Tax amounts and totals stay exactly as charged. null = nothing to
+// change (no split on the order, or the new location isn't in India - then
+// the split it was charged under is kept).
+const resplitOrderGst = async (order, location, companySettingsData) => {
+    try {
+        const hasSplit = (order.items || []).some((item) => (item.taxBreakdown || []).some((tax) => (tax.components || []).length > 0));
+        if (!hasSplit) return null;
+        const taxLocation = taxCalculationService.resolveTaxLocationContext(location, companySettingsData);
+        const gstSupply = await taxCalculationService.resolveGstSupply(taxLocation);
+        if (!gstSupply) return null;
+
+        const factor = 10 ** (typeof order.currencyDecimalPlaces === 'number' ? order.currencyDecimalPlaces : 2);
+        const roundMoney = (value) => Math.round(value * factor) / factor;
+        return order.items.map((item) => {
+            const plain = typeof item.toObject === 'function' ? item.toObject() : item;
+            return {
+                ...plain,
+                taxBreakdown: (plain.taxBreakdown || []).map((tax) => ((tax.components || []).length === 0 ? tax : {
+                    ...tax,
+                    components: taxCalculationService.redistributeComponents(
+                        taxCalculationService.gstComponentRates(tax.taxRate, gstSupply), tax.taxAmount, roundMoney
+                    )
+                }))
+            };
+        });
+    } catch (err) {
+        throw err;
+    }
+};
 const fetchUserAddressesForOrder = async (vendorId, orderId) => {
     try {
         const order = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } });
@@ -1151,7 +1251,7 @@ const fetchUserAddressesForOrder = async (vendorId, orderId) => {
     }
 };
 
-const updateOrderShippingAddress = async (vendorId, adminUserId, orderId, { addressId, addressText }) => {
+const updateOrderShippingAddress = async (vendorId, adminUserId, orderId, { addressId, addressText }, companySettingsData = null) => {
     try {
         const order = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } });
         if (!order) {
@@ -1162,6 +1262,7 @@ const updateOrderShippingAddress = async (vendorId, adminUserId, orderId, { addr
         }
 
         let changes;
+        let newTaxLocation = null;
         if (addressId) {
             if (!order.userId) {
                 return common.returnResult(false, 400, 'This order has no customer account. Enter the address instead.');
@@ -1175,16 +1276,34 @@ const updateOrderShippingAddress = async (vendorId, adminUserId, orderId, { addr
                 return common.returnResult(false, 400, snapshotResult.error);
             }
             changes = { shippingAddressId: address._id, shippingAddressSnapshot: snapshotResult.snapshot, adminEnteredAddress: null };
+            newTaxLocation = { countryId: address.country_id, stateId: address.state_id, cityId: address.city_id, zipCode: address.pincode };
         } else {
             changes = { shippingAddressId: null, shippingAddressSnapshot: null, adminEnteredAddress: addressText };
         }
 
+        // A typed address has no known state, so it is taxed at the store's
+        // location like an admin order with a typed address (newTaxLocation null).
+        const resplitItems = await resplitOrderGst(order, newTaxLocation, companySettingsData);
+        if (resplitItems) {
+            changes.items = resplitItems;
+        }
+
         const updated = await Order.findOneAndUpdate(
-            { _id: orderId, vendorId, status: { $ne: 'D' }, isFinalized: { $ne: true }, currentStepCode: { $nin: CLOSED_STEP_CODES }, cancelledAt: null },
+            {
+                _id: orderId, vendorId, status: { $ne: 'D' }, isFinalized: { $ne: true }, currentStepCode: { $nin: CLOSED_STEP_CODES }, cancelledAt: null,
+                // The items are rewritten from the copy read above - only if nobody changed the order since.
+                ...(resplitItems ? { updatedAt: order.updatedAt } : {})
+            },
             { $set: { ...changes, updatedBy: adminUserId } },
             { new: true }
         );
         if (!updated) {
+            if (resplitItems) {
+                const current = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } }).select('isFinalized currentStepCode cancelledAt').lean();
+                if (current && orderStepService.isOrderActive(current) && !current.cancelledAt) {
+                    return common.returnResult(false, 409, 'This order was changed by someone else just now. Please try again.');
+                }
+            }
             return common.returnResult(false, 400, 'This order has been finalized, cancelled or rejected and can no longer be updated.');
         }
 
@@ -1497,7 +1616,7 @@ const deliveryAgentAdvanceStep = async (vendorId, deliveryAgentUserId, orderId, 
             return common.returnResult(false, featureCheck.statusCode, featureCheck.message);
         }
 
-        const order = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } });
+        let order = await Order.findOne({ _id: orderId, vendorId, status: { $ne: 'D' } });
         if (!order) {
             return common.returnResult(false, 404, 'Order not found.');
         }
@@ -1525,6 +1644,12 @@ const deliveryAgentAdvanceStep = async (vendorId, deliveryAgentUserId, orderId, 
         if (order.currentStepSequence !== transition.fromStep.sequence) {
             return common.returnResult(false, 400, `This order can only be moved to "${transition.toStep.name}" while it is at "${transition.fromStep.name}".`);
         }
+
+        const paymentLinks = await closePaymentLinksBeforeMarkingPaid(order, transition.toStep, stepMaster, companySettingsData);
+        if (!paymentLinks.isSuccess) {
+            return paymentLinks;
+        }
+        order = paymentLinks.meta.order;
 
         orderStepService.enterNextFlowStep(order, transition.toStep, stepMaster, companySettingsData, deliveryAgentUserId, null, 'deliveryAgent');
         order.updatedBy = deliveryAgentUserId;
@@ -1594,6 +1719,59 @@ const cancelOrder = async (vendorId, userId, orderId, cancellationReason, compan
 
         logger.logInfo(1, 0, 'Order cancelled by customer', { vendorId, orderId, userId });
         return common.returnResult(true, 200, 'Order cancelled successfully', { order });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Background (paymentMaintenanceService): online orders nobody paid within
+// expiryMinutes are cancelled, so their stock can be sold again. Only orders
+// still on their first step, placed by the customer, whose payment can be
+// ruled out at the gateway.
+const cancelUnpaidOnlineOrders = async (expiryMinutes, loadVendorMasters, now = new Date()) => {
+    try {
+        const cutoff = new Date(now.getTime() - expiryMinutes * 60 * 1000);
+        const candidates = await Order.find({
+            status: { $ne: 'D' },
+            'payment.method': 'ONLINE',
+            'payment.gateway': { $ne: null },
+            'payment.status': { $in: ['PENDING', 'FAILED'] },
+            cancelledAt: null,
+            isFinalized: { $ne: true },
+            isPlacedByAdmin: { $ne: true },
+            isPaymentAtDelivery: { $ne: true },
+            'statusHistory.1': { $exists: false },
+            orderPlacedAt: { $lte: cutoff }
+        }).sort({ orderPlacedAt: 1 }).limit(100);
+
+        let cancelledCount = 0;
+        for (const candidate of candidates) {
+            const vendorId = candidate.vendorId;
+            try {
+                if (!(await paymentService.releaseUnpaidOrderPayments(candidate, cutoff))) continue;
+                // Read again: closing may have saved it, or it was paid / changed meanwhile.
+                const order = await Order.findById(candidate._id);
+                if (!['PENDING', 'FAILED'].includes(order.payment.status) || order.cancelledAt || order.statusHistory.length > 1) continue;
+
+                const reason = 'Cancelled automatically: the online payment was not completed in time.';
+                const cancelledStep = orderStepService.buildSideStep(RESERVED_STEP_CODES.CANCELLED, order.currentStepSequence);
+                orderStepService.moveOrderToStep(order, cancelledStep, null, false, reason);
+                order.cancelledAt = now;
+                order.cancelledBy = null;
+                order.cancellationReason = reason;
+                if (!(await saveStepChange(order))) continue;
+
+                await releaseClosedOrder(order, reason);
+                notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.CANCELLED);
+                const { companyMasterData, websiteMasterData, companySettingsData } = await loadVendorMasters(vendorId);
+                await notifyOrderStatusChange(order, companyMasterData, websiteMasterData, companySettingsData, null);
+                cancelledCount += 1;
+                logger.logInfo(1, 0, 'Unpaid online order cancelled', { vendorId, orderId: order._id });
+            } catch (error) {
+                logger.logException('orderService: cancelUnpaidOnlineOrders - Exception while cancelling an unpaid order', { vendorId, error });
+            }
+        }
+        return cancelledCount;
     } catch (err) {
         throw err;
     }
@@ -2003,6 +2181,7 @@ module.exports = {
     buildAddressSnapshot,
     createOrderFromCart,
     advanceOrderStep,
+    cancelUnpaidOnlineOrders,
     setOrderShippingPrice,
     updateOrderShippingPrice,
     fetchUserAddressesForOrder,

@@ -281,11 +281,13 @@ const getTaxEstimate = async ({ vendorId, cartOwner, userId, addressId, cookieLo
         const visitorTaxLocation = locationContext.countryId ? null : await resolveVisitorTaxLocation(visitorCountryId, companySettingsData);
         const taxLocation = visitorTaxLocation || taxCalculationService.resolveTaxLocationContext(locationContext, companySettingsData);
         await taxCalculationService.applyTaxesToLines(lineItems, taxLocation);
-        const { taxes, totalTaxAmount } = taxCalculationService.summarizeTaxes(lineItems);
+        const { taxes, totalTaxAmount, gstComponents } = taxCalculationService.summarizeTaxes(lineItems);
 
         return common.returnResult(true, 200, 'Tax estimate calculated successfully', {
             totalTaxAmount,
             taxes,
+            // Indian GST split ([{ label: 'CGST', amount }, ...]); empty when not split.
+            gstComponents,
             // true = priced at the store's location because the customer's is unknown.
             isStoreLocation: taxLocation.isStoreLocation && !!taxLocation.countryId,
             // Set = estimated for the visitor's country (outside the store

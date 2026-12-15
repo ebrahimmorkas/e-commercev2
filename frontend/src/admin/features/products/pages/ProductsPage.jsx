@@ -211,11 +211,11 @@ const ProductsPage = () => {
     else closeForm();
   };
 
-  const handleSubmit = async (payload, mainImages, additionalImageUploads) => {
+  const handleSubmit = async (payload, mainImages, additionalImageUploads, onServerErrors) => {
     const success =
       view === 'edit'
-        ? await editProduct(payload, mainImages, additionalImageUploads)
-        : await createProduct(payload, mainImages, additionalImageUploads);
+        ? await editProduct(payload, mainImages, additionalImageUploads, onServerErrors)
+        : await createProduct(payload, mainImages, additionalImageUploads, onServerErrors);
     if (success) closeForm();
     // ProductForm needs to know - it removes unsaved video uploads otherwise.
     return success;
@@ -621,7 +621,7 @@ const ProductsPage = () => {
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100">
+                  <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-gray-100 *:flex-1">
                     <Button variant={theme.button.secondary} size="sm" leftIcon={<PencilIcon />} onClick={() => openEdit(product)} fullWidth>
                       Edit
                     </Button>

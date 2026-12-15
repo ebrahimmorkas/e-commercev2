@@ -7,7 +7,8 @@ const authorize = require('../middlewares/authorize');
 const vendorDetection = require('../middlewares/vendorDetection');
 const ensureVendorDataCached = require('../middlewares/ensureVendorDataCached');
 const validate = require('../middlewares/validate');
-const { orderIdParamSchema, gatewayCallbackParamSchema, reportCheckoutIssueSchema } = require('../middlewares/validations/paymentValidations');
+const checkModuleAssigned = require('../middlewares/checkModuleAssigned');
+const { orderIdParamSchema, refundIdParamSchema, transactionIdParamSchema, gatewayCallbackParamSchema, reportCheckoutIssueSchema } = require('../middlewares/validations/paymentValidations');
 
 const vendorContext = [authenticate, vendorDetection, ensureVendorDataCached];
 
@@ -59,6 +60,24 @@ router.get(
     authorize('admin'),
     validate(orderIdParamSchema, 'params'),
     paymentController.getOrderRefundsAdmin
+);
+
+router.post(
+    '/admin/refunds/:refundId/retry',
+    ...vendorContext,
+    authorize('admin'),
+    checkModuleAssigned('ORDERS'),
+    validate(refundIdParamSchema, 'params'),
+    paymentController.retryRefundAdmin
+);
+
+router.post(
+    '/admin/extra-payments/:transactionId/refund',
+    ...vendorContext,
+    authorize('admin'),
+    checkModuleAssigned('ORDERS'),
+    validate(transactionIdParamSchema, 'params'),
+    paymentController.refundExtraPaymentAdmin
 );
 
 // --- Gateway webhook (server-to-server, no authenticate/authorize - the

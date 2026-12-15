@@ -60,8 +60,15 @@ const sentEmailSchema = new mongoose.Schema({
         allCustomers: { type: Boolean, default: false },
         customerCount: { type: Number, default: 0 },
         groupNames: { type: [String], default: [] },
-        externalEmailCount: { type: Number, default: 0 }
+        externalEmailCount: { type: Number, default: 0 },
+        // Promotional sends only: picked customers left out because they haven't
+        // agreed to marketing email (User.marketingConsent.email).
+        optedOutCount: { type: Number, default: 0 }
     },
+    // Promotional (marketing) email: only customers who agreed to marketing email,
+    // each with an unsubscribe link. false = a service message (order/account
+    // information), sent to everyone picked. Emails from before this existed are false.
+    isPromotional: { type: Boolean, default: false },
     recipients: {
         type: [recipientSchema],
         default: []

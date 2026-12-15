@@ -107,7 +107,7 @@ const register = async (req, res) => {
         if(!vendorId) {
             return sendError(res, 400, `Vendor Identification failed`);
         }
-        const { name, username, email, phone_no, whatsapp_no, password, country, state, city, isTaxRegistered, businessFullName, trn } = req.body;
+        const { name, username, email, phone_no, whatsapp_no, password, country, state, city, isTaxRegistered, businessFullName, trn, marketingConsent } = req.body;
 
         const cityOptional = isCityOptional(req);
         if (!name || !username || !email || !phone_no || !password || !country || !state || (!city && !cityOptional)) {
@@ -169,7 +169,9 @@ const register = async (req, res) => {
             // A city that fails to decode stays a (rejected) value rather than
             // quietly becoming "no city" when the city is optional.
             city: city ? (tryDecodeId(city) || city) : undefined,
-            ...taxDetails
+            ...taxDetails,
+            marketingConsent,
+            consentContext: { ip: req.ip, userAgent: req.get('user-agent'), settings: req.companySettingsData }
         }, companyMasterData, cityOptional);
 
         if(!newUser.isSuccess) {
@@ -181,6 +183,7 @@ const register = async (req, res) => {
         return sendSuccess(res, newUser.statusCode, newUser.message, formatAuthUserForResponse(newUser.meta.user));
     } catch (err) {
         logException('Error while registering user', err);
+        return sendError(res, 500, 'Could not create your account. Please try again.');
     }
 };
 

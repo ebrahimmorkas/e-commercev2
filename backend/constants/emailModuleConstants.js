@@ -63,6 +63,17 @@ const COURIER_EMAIL_MODULES = [EMAIL_MODULES.COURIER_ASSIGNED, EMAIL_MODULES.COU
 
 const DISCOUNT_EMAIL_MODULES = [EMAIL_MODULES.DISCOUNT_AVAILABLE, EMAIL_MODULES.DISCOUNT_EXPIRING_SOON];
 
+// Customer emails that are marketing: sent only to customers who agreed to marketing
+// email (User.marketingConsent.email), with an unsubscribe link. The other Free Cash
+// emails (used/refunded on an order, revoked, expired) tell the customer about their
+// own balance and order, so they go to everyone like any other account notice.
+const MARKETING_EMAIL_MODULES = new Set([
+    EMAIL_MODULES.DISCOUNT_AVAILABLE,
+    EMAIL_MODULES.DISCOUNT_EXPIRING_SOON,
+    EMAIL_MODULES.FREE_CASH_CREDITED,
+    EMAIL_MODULES.FREE_CASH_EXPIRING_SOON
+]);
+
 const FREE_CASH_EMAIL_MODULES = [
     EMAIL_MODULES.FREE_CASH_CREDITED, EMAIL_MODULES.FREE_CASH_USED, EMAIL_MODULES.FREE_CASH_REFUNDED,
     EMAIL_MODULES.FREE_CASH_REVOKED, EMAIL_MODULES.FREE_CASH_EXPIRED, EMAIL_MODULES.FREE_CASH_EXPIRING_SOON
@@ -101,6 +112,7 @@ module.exports = {
     COURIER_EMAIL_MODULES,
     DISCOUNT_EMAIL_MODULES,
     FREE_CASH_EMAIL_MODULES,
+    MARKETING_EMAIL_MODULES,
     MODULE_REQUIRED_FEATURE,
     PROMOTION_EMAIL_FLAGS
 };

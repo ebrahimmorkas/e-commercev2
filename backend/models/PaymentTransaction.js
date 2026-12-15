@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { VALID_PAYMENT_GATEWAYS, VALID_PAYMENT_METHODS, VALID_PAYMENT_TRANSACTION_STATUSES, PAYMENT_TRANSACTION_STATUSES } = require('../constants/paymentGatewayConstants');
+const { VALID_PAYMENT_GATEWAYS, VALID_PAYMENT_METHODS, VALID_PAYMENT_TRANSACTION_STATUSES, PAYMENT_TRANSACTION_STATUSES, PAYMENT_ALERT_TYPES } = require('../constants/paymentGatewayConstants');
 
 // One document per payment attempt (not per order) - a customer retrying a
 // failed/abandoned online payment produces a new transaction with a new
@@ -77,6 +77,22 @@ const paymentTransactionSchema = new mongoose.Schema({
     failureReason: {
         type: String,
         trim: true,
+        default: null
+    },
+
+    // Set when the money doesn't fit the order (see paymentAlertService).
+    alertType: {
+        type: String,
+        enum: [null, ...Object.values(PAYMENT_ALERT_TYPES)],
+        default: null
+    },
+    alertPaymentRef: {
+        type: String,
+        trim: true,
+        default: null
+    },
+    alertAmount: {
+        type: Number,
         default: null
     },
 

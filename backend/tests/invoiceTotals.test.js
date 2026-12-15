@@ -86,8 +86,8 @@ test('the tax summary groups lines by rate, highest first, and zero-rated lines 
     });
     const { taxSummary, totals } = buildLinesAndTotals(o);
     assert.deepEqual(taxSummary.map((r) => r.rate), [18, 5, 0]);
-    assert.deepEqual(taxSummary[0], { rate: 18, taxableValue: 300, taxAmount: 54 });
-    assert.deepEqual(taxSummary[2], { rate: 0, taxableValue: 40, taxAmount: 0 });
+    assert.deepEqual(taxSummary[0], { rate: 18, taxableValue: 300, taxAmount: 54, components: [] });
+    assert.deepEqual(taxSummary[2], { rate: 0, taxableValue: 40, taxAmount: 0, components: [] });
     assert.equal(totals.taxTotal, 56.5);
 });
 
@@ -98,6 +98,59 @@ test('composite taxes (CGST + SGST) show as one combined rate on the line', () =
     const { lines } = buildLinesAndTotals(o);
     assert.equal(lines[0].taxRate, 18);
     assert.equal(lines[0].taxAmount, 35.64);
+});
+
+// ---- Indian GST split (CGST + SGST / UTGST, or IGST) ----
+const gstSplit = (rate, components) => ({
+    taxName: `GST ${rate}%`, taxRate: rate,
+    taxAmount: components.reduce((sum, c) => sum + c.amount, 0),
+    components
+});
+
+test('an intra-state order splits every line into CGST + SGST', () => {
+    const o = order({
+        items: [
+            item({ lineAmount: 198, taxBreakdown: [gstSplit(18, [{ label: 'CGST', rate: 9, amount: 17.82 }, { label: 'SGST', rate: 9, amount: 17.82 }])], lineTaxAmount: 35.64 }),
+            item({ lineAmount: 100, taxBreakdown: [gstSplit(5, [{ label: 'CGST', rate: 2.5, amount: 2.5 }, { label: 'SGST', rate: 2.5, amount: 2.5 }])], lineTaxAmount: 5 })
+        ],
+        subtotal: 298, totalTaxAmount: 40.64, grandTotal: 338.64
+    });
+    const { lines, taxSummary, gstSupplyType, totals } = buildLinesAndTotals(o);
+    assert.equal(gstSupplyType, 'INTRA');
+    assert.deepEqual(lines[0].taxComponents, [{ label: 'CGST', rate: 9, amount: 17.82 }, { label: 'SGST', rate: 9, amount: 17.82 }]);
+    assert.deepEqual(taxSummary[0].components, [{ label: 'CGST', rate: 9, amount: 17.82 }, { label: 'SGST', rate: 9, amount: 17.82 }]);
+    assert.deepEqual(taxSummary[1].components, [{ label: 'CGST', rate: 2.5, amount: 2.5 }, { label: 'SGST', rate: 2.5, amount: 2.5 }]);
+    assert.equal(totals.taxTotal, 40.64);
+    assert.equal(totals.adjustment, 0);
+});
+
+test('an inter-state order is all IGST', () => {
+    const o = order({
+        items: [item({ taxBreakdown: [gstSplit(18, [{ label: 'IGST', rate: 18, amount: 35.64 }])] })]
+    });
+    const { lines, gstSupplyType } = buildLinesAndTotals(o);
+    assert.equal(gstSupplyType, 'INTER');
+    assert.deepEqual(lines[0].taxComponents, [{ label: 'IGST', rate: 18, amount: 35.64 }]);
+});
+
+test('a taxed line saved before the split is split like the rest of the order (UTGST kept)', () => {
+    const o = order({
+        items: [
+            item({ lineAmount: 198, taxBreakdown: [gstSplit(18, [{ label: 'CGST', rate: 9, amount: 17.82 }, { label: 'UTGST', rate: 9, amount: 17.82 }])], lineTaxAmount: 35.64 }),
+            item({ lineAmount: 10, taxBreakdown: [gst(18, 1.81)], lineTaxAmount: 1.81 })
+        ],
+        subtotal: 208, totalTaxAmount: 37.45, grandTotal: 245.45
+    });
+    const { lines } = buildLinesAndTotals(o);
+    const legacy = lines[1].taxComponents;
+    assert.deepEqual(legacy.map((c) => c.label), ['CGST', 'UTGST']);
+    assert.equal(Math.round((legacy[0].amount + legacy[1].amount) * 100) / 100, 1.81);
+});
+
+test('an order with no split keeps a single tax column', () => {
+    const { lines, gstSupplyType } = buildLinesAndTotals(order());
+    assert.equal(gstSupplyType, null);
+    assert.deepEqual(lines[0].taxComponents, []);
 });
 
 test('amounts are rounded to the order currency decimals', () => {
