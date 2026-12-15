@@ -1,5 +1,11 @@
 import { MANDATORY_PRIVACY_NOTICE_HTML } from '../../../../utils/mandatoryPrivacyNotice';
 
+// The store's own text often opens with its own "Privacy Policy" heading, which
+// would repeat the page title below the fixed notice. Only a heading that says
+// exactly that, at the very start, is renamed.
+const REPEATED_TITLE = /^(\s*<(h[1-6]|p)\b[^>]*>(?:\s|<[^>]+>|&nbsp;)*?)privacy(?:\s|&nbsp;)+policy((?:\s|<[^>]+>|&nbsp;|:)*?<\/\2>)/i;
+const renameRepeatedTitle = (html) => html.replace(REPEATED_TITLE, '$1Additional information$3');
+
 /**
  * Renders one CompanySettings HTML field (privacyPolicy, aboutUs, ...) as
  * page content. The HTML is the vendor's own trusted content, entered
@@ -22,7 +28,7 @@ const PolicyContent = ({ html, policyKey }) => {
   if (!hasOwnText && !isPrivacy) {
     return <p className="text-sm text-slate-500">This page hasn't been filled in yet.</p>;
   }
-  const fullHtml = isPrivacy ? `${MANDATORY_PRIVACY_NOTICE_HTML}${hasOwnText ? html : ''}` : html;
+  const fullHtml = isPrivacy ? `${MANDATORY_PRIVACY_NOTICE_HTML}${hasOwnText ? renameRepeatedTitle(html) : ''}` : html;
 
   return (
     <div

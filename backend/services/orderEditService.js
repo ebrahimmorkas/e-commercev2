@@ -21,6 +21,7 @@ const { CLOSED_STEP_CODES } = require('../constants/orderStepConstants');
 const orderStepService = require('./orderStepService');
 const { notifyOrderChanged } = require('./orderRealtimeService');
 const lowStockAlertService = require('./lowStockAlertService');
+const paymentService = require('./paymentService');
 const internationalPrice = require('../utils/internationalPrice');
 
 const round2 = (value) => Math.round(value * 100) / 100;
@@ -167,6 +168,10 @@ const previewAddProductsTax = async (vendorId, orderId, payload, companyMasterDa
 const addProductsToOrder = async (vendorId, adminUserId, orderId, payload, companyMasterData, websiteMasterData, companySettingsData) => {
     try {
         const { items, applyBulkPricing, isTaxManual, manualTaxAmount } = payload;
+        const paymentLinks = await paymentService.closeOpenPaymentsBeforeTotalChange(vendorId, orderId);
+        if (!paymentLinks.isSuccess) {
+            return paymentLinks;
+        }
         const orderResult = await loadEditableOrder(vendorId, orderId);
         if (!orderResult.isSuccess) {
             return orderResult;
@@ -803,6 +808,13 @@ const syncCartAfterItemChanges = async (cart, edits, promotions, adminUserId) =>
 
 const updateOrderItems = async (vendorId, adminUserId, orderId, payload, companyMasterData, websiteMasterData, companySettingsData) => {
     try {
+        // Before planning: recording a finished attempt saves the order, which
+        // the updatedAt check below would otherwise see as someone else's change.
+        const paymentLinks = await paymentService.closeOpenPaymentsBeforeTotalChange(vendorId, orderId);
+        if (!paymentLinks.isSuccess) {
+            return paymentLinks;
+        }
+
         const planResult = await planOrderItemChanges(vendorId, orderId, payload, companyMasterData, websiteMasterData, companySettingsData);
         if (!planResult.isSuccess) {
             return planResult;

@@ -1,8 +1,14 @@
 const Order = require('../models/Order');
+const OrderReturn = require('../models/OrderReturn');
+const OrderExchange = require('../models/OrderExchange');
+const PaymentTransaction = require('../models/PaymentTransaction');
+const { notifyOrderChanged } = require('./orderRealtimeService');
+const { ORDER_NOTIFICATION_TYPES } = require('../constants/orderRealtimeConstants');
+const { RESERVED_STEP_CODES } = require('../constants/orderStepConstants');
 const PaymentRefund = require('../models/PaymentRefund');
 const paymentProviderFactory = require('./providers/payment/paymentProviderFactory');
 const vendorPaymentGatewayCredentialsService = require('./vendorPaymentGatewayCredentialsService');
-const { PAYMENT_REFUND_STATUSES, PAYMENT_GATEWAYS } = require('../constants/paymentGatewayConstants');
+const { PAYMENT_REFUND_STATUSES, PAYMENT_REFUND_SOURCES, PAYMENT_ALERT_TYPES, PAYMENT_GATEWAYS } = require('../constants/paymentGatewayConstants');
 const logger = require('../utils/logger');
 const common = require('../utils/common');
 
@@ -185,7 +191,9 @@ const refundThroughGateway = async ({ vendorId, adminUserId, order, source, sour
         let refund = await PaymentRefund.findOne({ vendorId, idempotencyKey });
 
         if (refund && [PAYMENT_REFUND_STATUSES.PROCESSED, PAYMENT_REFUND_STATUSES.PENDING].includes(refund.refundStatus)) {
-            return doneResult(refund, `Already refunded through ${gatewayName(gateway)}.`);
+            const done = doneResult(refund, `Already refunded through ${gatewayName(gateway)}.`);
+            done.meta.isAlreadyDone = true;
+            return done;
         }
 
         const credentials = await vendorPaymentGatewayCredentialsService.fetchDecryptedCredentials(vendorId, gateway);
@@ -344,7 +352,8 @@ const handleRefundWebhook = async (vendorId, gateway, refundInfo, credentials) =
         if (current.refundStatus === refund.refundStatus) {
             return common.returnResult(true, 200, 'Refund already up to date.');
         }
-        const wasCounted = refund.refundStatus !== PAYMENT_REFUND_STATUSES.FAILED;
+        // An extra payment sent back was never counted on the order.
+        const wasCounted = refund.refundStatus !== PAYMENT_REFUND_STATUSES.FAILED && refund.source !== PAYMENT_REFUND_SOURCES.DUPLICATE;
         await applyGatewayAnswer(refund, { ...current, gatewayRefundRef: refund.gatewayRefundRef, message: 'The gateway could not send the money back.' });
 
         // A refund that was counted on the order but then failed at the gateway:
@@ -363,20 +372,149 @@ const handleRefundWebhook = async (vendorId, gateway, refundInfo, credentials) =
                 additionalData: { vendorId: String(vendorId), orderId: String(refund.orderId), refundId: String(refund._id), gateway }
             });
         }
+        const changed = await Order.findOne({ _id: refund.orderId, vendorId });
+        if (changed) notifyOrderChanged(changed, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
         return common.returnResult(true, 200, 'Refund updated.');
     } catch (err) {
         throw err;
     }
 };
 
-// The refunds of one order, newest first (admin order view).
+// Did the order / return / exchange move on as if the money had gone back? Only
+// then does a failed refund need its own retry - otherwise the admin repeats
+// the original action.
+const hasMovedOn = async (vendorId, order, refund) => {
+    try {
+        if (refund.source === PAYMENT_REFUND_SOURCES.ORDER) {
+            return order.currentStepCode === RESERVED_STEP_CODES.REFUNDED;
+        }
+        if (refund.source === PAYMENT_REFUND_SOURCES.RETURN) {
+            return !!(await OrderReturn.exists({ _id: refund.sourceId, vendorId, returnStatus: 'REFUNDED' }));
+        }
+        if (refund.source === PAYMENT_REFUND_SOURCES.EXCHANGE) {
+            return !!(await OrderExchange.exists({ _id: refund.sourceId, vendorId, exchangeStatus: 'COMPLETED' }));
+        }
+        return false;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Sends a failed refund again (it failed at the gateway after being accepted).
+const retryRefund = async ({ vendorId, adminUserId, refundId }) => {
+    try {
+        const refund = await PaymentRefund.findOne({ _id: refundId, vendorId, status: { $ne: 'D' } });
+        if (!refund) {
+            return common.returnResult(false, 404, 'Refund not found.');
+        }
+        const order = await Order.findOne({ _id: refund.orderId, vendorId });
+        if (!order) {
+            return common.returnResult(false, 404, 'Order not found.');
+        }
+        if (refund.refundStatus !== PAYMENT_REFUND_STATUSES.FAILED || !(await hasMovedOn(vendorId, order, refund))) {
+            return common.returnResult(false, 409, 'This refund can\'t be sent again from here.');
+        }
+        if (order.payment.transactionId !== refund.gatewayPaymentRef || remainingRefundable(order) < refund.amount) {
+            return common.returnResult(false, 409, 'The order\'s payment no longer covers this refund. Please check your gateway dashboard.');
+        }
+
+        const result = await refundThroughGateway({
+            vendorId, adminUserId, order, source: refund.source, sourceId: refund.sourceId, note: refund.note
+        });
+        if (result.isSuccess && result.meta.isGatewayRefund && !result.meta.isAlreadyDone) {
+            const refreshed = await recordRefundOnOrder(vendorId, order._id, result.meta.amount);
+            if (refreshed) notifyOrderChanged(refreshed, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+        }
+        return result;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Sends back the second payment of an order that was paid twice. The order's
+// own payment is not touched.
+const refundExtraPayment = async ({ vendorId, adminUserId, transactionId }) => {
+    try {
+        const transaction = await PaymentTransaction.findOne({ _id: transactionId, vendorId, alertType: PAYMENT_ALERT_TYPES.DUPLICATE });
+        if (!transaction) {
+            return common.returnResult(false, 404, 'No extra payment found.');
+        }
+        const order = await Order.findOne({ _id: transaction.orderId, vendorId });
+        if (!order) {
+            return common.returnResult(false, 404, 'Order not found.');
+        }
+        return await refundThroughGateway({
+            vendorId,
+            adminUserId,
+            // The order as it would look had this been its only payment.
+            order: {
+                _id: order._id,
+                orderNumber: order.orderNumber,
+                currencyCode: order.currencyCode,
+                currencyDecimalPlaces: order.currencyDecimalPlaces,
+                payment: { gateway: transaction.gateway, transactionId: transaction.alertPaymentRef, status: 'PAID', amount: transaction.alertAmount }
+            },
+            source: PAYMENT_REFUND_SOURCES.DUPLICATE,
+            sourceId: transaction._id,
+            note: `Extra payment of order ${order.orderNumber}`
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+const isAlertResolved = (alert, order, refunds) => {
+    try {
+        if (alert.alertType === PAYMENT_ALERT_TYPES.DUPLICATE) {
+            const sentBack = [PAYMENT_REFUND_STATUSES.PENDING, PAYMENT_REFUND_STATUSES.PROCESSED];
+            return refunds.some((refund) => refund.source === PAYMENT_REFUND_SOURCES.DUPLICATE
+                && String(refund.sourceId) === String(alert._id)
+                && sentBack.includes(refund.refundStatus));
+        }
+        if (alert.alertType === PAYMENT_ALERT_TYPES.AMOUNT_MISMATCH) return false;
+        if (order?.payment?.status === 'REFUNDED') return true;
+        return !order?.cancelledAt && roundTo(order?.grandTotal, decimalPlacesOf(order)) === alert.alertAmount;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// The refunds of one order, newest first, and the payments the vendor still has
+// to settle (admin order view).
 const fetchRefundsForOrder = async (vendorId, orderId) => {
     try {
-        const refunds = await PaymentRefund.find({ vendorId, orderId, status: { $ne: 'D' } })
-            .select('source sourceId gateway gatewayRefundRef amount currencyCode refundStatus failureReason note attempts processedAt createdAt updatedAt')
-            .sort({ createdAt: -1 })
-            .lean();
-        return common.returnResult(true, 200, 'Refunds fetched successfully', { refunds });
+        const [order, found, alerted] = await Promise.all([
+            Order.findOne({ _id: orderId, vendorId }),
+            PaymentRefund.find({ vendorId, orderId, status: { $ne: 'D' } })
+                .select('source sourceId gateway gatewayPaymentRef gatewayRefundRef amount currencyCode refundStatus failureReason note attempts processedAt createdAt updatedAt')
+                .sort({ createdAt: -1 })
+                .lean(),
+            PaymentTransaction.find({ vendorId, orderId, alertType: { $ne: null } })
+                .select('alertType alertPaymentRef alertAmount currencyCode createdAt')
+                .sort({ createdAt: -1 })
+                .lean()
+        ]);
+
+        const refunds = [];
+        for (const { gatewayPaymentRef, ...refund } of found) {
+            const canRetry = !!order
+                && refund.refundStatus === PAYMENT_REFUND_STATUSES.FAILED
+                && order.payment.transactionId === gatewayPaymentRef
+                && remainingRefundable(order) >= refund.amount
+                && await hasMovedOn(vendorId, order, refund);
+            refunds.push({ ...refund, canRetry });
+        }
+        const alerts = alerted
+            .filter((alert) => !isAlertResolved(alert, order, found))
+            .map((alert) => ({
+                _id: alert._id,
+                type: alert.alertType,
+                paymentRef: alert.alertPaymentRef,
+                amount: alert.alertAmount,
+                currencyCode: alert.currencyCode,
+                createdAt: alert.createdAt
+            }));
+        return common.returnResult(true, 200, 'Refunds fetched successfully', { refunds, alerts });
     } catch (err) {
         throw err;
     }
@@ -389,5 +527,7 @@ module.exports = {
     applyRefundToPayment,
     recordRefundOnOrder,
     handleRefundWebhook,
-    fetchRefundsForOrder
+    fetchRefundsForOrder,
+    retryRefund,
+    refundExtraPayment
 };

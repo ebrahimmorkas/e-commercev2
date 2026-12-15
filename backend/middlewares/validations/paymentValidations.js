@@ -18,6 +18,14 @@ const orderIdParamSchema = Joi.object({
     orderId: objectId().required().label('Order ID')
 });
 
+const refundIdParamSchema = Joi.object({
+    refundId: objectId().required().label('Refund ID')
+});
+
+const transactionIdParamSchema = Joi.object({
+    transactionId: objectId().required().label('Transaction ID')
+});
+
 // Rejects an unsupported gateway name at the route boundary (before the
 // controller/service ever run) - keeps handleGatewayCallback from ever being
 // invoked with a key paymentProviderFactory doesn't know about.
@@ -39,5 +47,7 @@ const reportCheckoutIssueSchema = Joi.object({
 module.exports = {
     reportCheckoutIssueSchema,
     orderIdParamSchema,
+    refundIdParamSchema,
+    transactionIdParamSchema,
     gatewayCallbackParamSchema
 };

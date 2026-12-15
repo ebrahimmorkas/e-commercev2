@@ -78,11 +78,16 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome, onOpenProduct }) => {
   const [reviewForm, setReviewForm] = useState(null); // { item, review? }
 
   const handlePayNow = async () => {
-    // Switching an order that was on Cash on Delivery over to QR / bank transfer;
-    // best effort - the details are shown either way.
-    if (order.payment?.method !== 'ONLINE') {
-      await selectManualTransfer(order._id).then(reload).catch(() => {});
+    // Always told to the server, even when already "online": it closes a gateway
+    // payment page left open. The details are only shown when it agrees.
+    try {
+      await selectManualTransfer(order._id);
+    } catch (err) {
+      toast.error(err.message || 'Could not switch the payment method. Please try again.');
+      reload();
+      return;
     }
+    reload();
     setPayOpen(true);
   };
 
@@ -139,14 +144,14 @@ const OrderDetailPage = ({ orderId, onBack, onGoHome, onOpenProduct }) => {
   // nor while the shipping charge is still to be added (the total is incomplete).
   const canPayNow =
     !!paymentOptions?.online &&
-    order.payment?.status !== 'PAID' &&
+    isAwaitingPayment &&
     !order.cancelledAt &&
     !order.shippingPriceBreakdown?.isShippingPending;
   // Same rules, through the payment gateway. Not on an order already refunded.
   const gateway = paymentOptions?.gateway || null;
   const canPayWithGateway =
     !!gateway &&
-    !['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(order.payment?.status) &&
+    isAwaitingPayment &&
     !order.cancelledAt &&
     !order.shippingPriceBreakdown?.isShippingPending;
 

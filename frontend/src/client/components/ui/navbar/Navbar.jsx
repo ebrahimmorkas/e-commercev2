@@ -617,6 +617,27 @@ const Navbar = ({
     setOpenKey(key);
   };
 
+  const closePanel = () => {
+    cancelClose();
+    setOpenKey(null);
+  };
+
+  // Clicking the tab of an open panel closes it; clicking it again reopens it.
+  // Whether it was open is read at press time: on touch screens the tap also
+  // fires mouseenter (which opens the panel) before the click arrives.
+  const wasOpenOnPress = useRef(null);
+  const handleTabClick = (event, key) => {
+    if (!PANELS[key]) {
+      closePanel();
+      return;
+    }
+    event.preventDefault();
+    const wasOpen = wasOpenOnPress.current ?? openKey === key; // null = keyboard
+    wasOpenOnPress.current = null;
+    if (wasOpen) closePanel();
+    else openNow(key);
+  };
+
   // The header's search suggestions are open: shut any mega-menu (openNow
   // keeps them shut). Adjusting state during render, not in an effect.
   if (suspended && openKey) setOpenKey(null);
@@ -704,7 +725,8 @@ const Navbar = ({
               <li key={item.key} onMouseEnter={() => (hasPanel ? openNow(item.key) : scheduleClose())}>
                 <a
                   href="/"
-                  onClick={(e) => !hasPanel || e.preventDefault()}
+                  onPointerDown={() => { wasOpenOnPress.current = openKey === item.key; }}
+                  onClick={(e) => handleTabClick(e, item.key)}
                   className={`flex items-center gap-1 h-11 px-4 text-sm font-medium transition-colors duration-150 cursor-pointer ${theme.bar.text} ${theme.bar.hover} ${
                     isActive ? theme.bar.active : ''
                   }`}
@@ -723,7 +745,7 @@ const Navbar = ({
             <li onMouseEnter={scheduleClose}>
               <a
                 href="/blog"
-                onClick={handleBlogClick}
+                onClick={(e) => { closePanel(); handleBlogClick(e); }}
                 className={`flex items-center gap-1.5 h-11 px-4 text-sm font-medium transition-colors duration-150 cursor-pointer ${theme.bar.text} ${theme.bar.hover}`}
               >
                 {blogLabel}

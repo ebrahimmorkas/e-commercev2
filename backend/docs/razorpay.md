@@ -88,6 +88,15 @@ Meanwhile Razorpay POSTs payment_link.paid to /api/payments/callback/razorpay
   the new attempt is refused (409 "already paid"). Otherwise the old link is
   cancelled. Links expire after 30 minutes
   (`RAZORPAY_PAYMENT_LINK_EXPIRY_MINUTES`).
+- **A link never outlives its amount.** Cancelling or rejecting an order
+  cancels its open link. Changing the total (shipping price, added or edited
+  products), or the customer switching to Cash on Delivery or QR / bank
+  transfer, or the admin choosing Payment at Delivery, cancels it first;
+  so does a step move (admin or delivery agent) that marks the order paid by
+  hand; the change is refused with 409 if the customer
+  has just paid, or 502 if Razorpay can't cancel the link right now. The same
+  applies to Stripe. PayTabs pages can't be cancelled, so a payment arriving
+  after such a change is recorded and a warning is logged.
 - **Amounts** go to Razorpay in the currency's smallest unit using the
   order's own `currencyDecimalPlaces` (INR paise; 3-decimal currencies like
   KWD; 0-decimal ones like JPY).
@@ -96,6 +105,20 @@ Meanwhile Razorpay POSTs payment_link.paid to /api/payments/callback/razorpay
 - Razorpay's own SMS/email of the link is off, because the store sends its
   own order emails. The customer's name, email and phone pre-fill the
   Razorpay page.
+
+## Background upkeep and alerts
+
+- `services/paymentMaintenanceService.js` runs every 5 minutes. It asks
+  Razorpay / Stripe about pages still open here, so a payment is recorded even
+  without a webhook or a returning customer.
+- With `UNPAID_ONLINE_ORDER_EXPIRY_MINUTES` set, it also cancels unpaid online
+  orders older than that (still on their first step, placed by the customer).
+- A payment that doesn't fit its order (paid twice, cancelled order, different
+  amount) is shown on the admin order view and emailed to the vendor's admin
+  email. An extra payment is refunded from there.
+- A refund that fails after being accepted can be sent again from the order view.
+- Admin API: `POST /api/payments/admin/refunds/:refundId/retry` and
+  `POST /api/payments/admin/extra-payments/:transactionId/refund`.
 
 ## Refunds (Razorpay, Stripe and PayTabs)
 

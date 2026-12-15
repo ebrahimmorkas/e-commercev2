@@ -325,10 +325,15 @@ const markExchangeCompleted = async (vendorId, adminUserId, exchangeId) => {
             }
         }
 
-        orderExchange.exchangeStatus = 'COMPLETED';
-        orderExchange.completedAt = new Date();
-        orderExchange.updatedBy = adminUserId;
-        await orderExchange.save();
+        // Claimed atomically: of two simultaneous clicks only one records the refund below.
+        const claimed = await OrderExchange.findOneAndUpdate(
+            { _id: exchangeId, vendorId, exchangeStatus: 'REPLACEMENT_SHIPPED' },
+            { $set: { exchangeStatus: 'COMPLETED', completedAt: new Date(), updatedBy: adminUserId } },
+            { returnDocument: 'after' }
+        );
+        if (!claimed) {
+            return common.returnResult(false, 409, 'This exchange was just updated by someone else. Please refresh it.');
+        }
 
         if (gatewayRefund.meta.isGatewayRefund) {
             const refreshed = await paymentRefundService.recordRefundOnOrder(vendorId, orderExchange.orderId, gatewayRefund.meta.amount);
@@ -338,7 +343,7 @@ const markExchangeCompleted = async (vendorId, adminUserId, exchangeId) => {
         logger.logInfo(1, 0, 'Exchange completed', { vendorId, exchangeId, isGatewayRefund: gatewayRefund.meta.isGatewayRefund });
         return common.returnResult(true, 200, gatewayRefund.meta.isGatewayRefund
             ? `Exchange marked as completed. ${gatewayRefund.message}`
-            : 'Exchange marked as completed', { orderExchange });
+            : 'Exchange marked as completed', { orderExchange: claimed });
     } catch (err) {
         throw err;
     }

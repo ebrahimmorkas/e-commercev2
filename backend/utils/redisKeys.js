@@ -19,6 +19,7 @@ const redisKeys = {
   cartTotal: (vendorId, ownerKey) => `cart-total:${vendorId}:${ownerKey}`,
   abandonedCartScanLock: () => `abandoned-cart-scan-lock`,
   expiryReminderScanLock: () => `expiry-reminder-scan-lock`,
+  paymentMaintenanceLock: () => `payment-maintenance-lock`,
   sendEmailCleanupLock: () => `send-email-cleanup-lock`,
   unusedProductVideoCleanupLock: () => `unused-product-video-cleanup-lock`,
   sendEmailResumeLock: () => `send-email-resume-lock`,

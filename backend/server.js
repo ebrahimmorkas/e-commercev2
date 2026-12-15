@@ -19,6 +19,7 @@ const expiryReminderService = require('./services/expiryReminderService');
 const sentEmailCleanupService = require('./services/sentEmailCleanupService');
 const productVideoService = require('./services/productVideoService');
 const keepAliveService = require('./services/keepAliveService');
+const paymentMaintenanceService = require('./services/paymentMaintenanceService');
 // Middlewares
 const { requestContext } = require('./middlewares/requestContext');
 const vendorDetection = require('./middlewares/vendorDetection');
@@ -207,6 +208,8 @@ realtimeService.init(httpServer);
 abandonedCartService.startAbandonedCartScanner();
 // Discount / Free Cash "Expiring Soon" emails.
 expiryReminderService.startExpiryReminderScanner();
+// Settles open gateway payments and (when configured) cancels unpaid online orders.
+paymentMaintenanceService.startPaymentMaintenance();
 // Deletes files uploaded for one Send Email email after the retention period.
 sentEmailCleanupService.startSendEmailCleanup();
 // Removes product videos uploaded from the admin form but never saved into a product.

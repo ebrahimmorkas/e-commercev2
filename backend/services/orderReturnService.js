@@ -257,10 +257,15 @@ const markReturnRefunded = async (vendorId, adminUserId, returnId, companyMaster
             return gatewayRefund;
         }
 
-        orderReturn.returnStatus = 'REFUNDED';
-        orderReturn.refundedAt = new Date();
-        orderReturn.updatedBy = adminUserId;
-        await orderReturn.save();
+        // Claimed atomically: of two simultaneous clicks only one adds the amounts below.
+        const claimed = await OrderReturn.findOneAndUpdate(
+            { _id: returnId, vendorId, returnStatus: 'PICKED_UP' },
+            { $set: { returnStatus: 'REFUNDED', refundedAt: new Date(), updatedBy: adminUserId } },
+            { returnDocument: 'after' }
+        );
+        if (!claimed) {
+            return common.returnResult(false, 409, 'This return was just updated by someone else. Please refresh it.');
+        }
 
         // Rollup onto the parent Order (see the comment on Order.refundAmount).
         const order = await Order.findOneAndUpdate(
@@ -283,7 +288,7 @@ const markReturnRefunded = async (vendorId, adminUserId, returnId, companyMaster
         logger.logInfo(1, 0, 'Return marked refunded', { vendorId, returnId, isGatewayRefund: gatewayRefund.meta.isGatewayRefund });
         return common.returnResult(true, 200, gatewayRefund.meta.isGatewayRefund
             ? `Return marked as refunded. ${gatewayRefund.message}`
-            : 'Return marked as refunded', { orderReturn });
+            : 'Return marked as refunded', { orderReturn: claimed });
     } catch (err) {
         throw err;
     }

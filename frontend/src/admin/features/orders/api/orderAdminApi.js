@@ -22,6 +22,13 @@ export const getAllOrdersAdmin = () => apiRequest(`${BASE}/admin`);
  */
 export const getOrderRefundsAdmin = (orderId) => apiRequest(`/payments/admin/orders/${orderId}/refunds`);
 
+/** Sends a failed refund again. @param {string} refundId */
+export const retryRefundAdmin = (refundId) => apiRequest(`/payments/admin/refunds/${refundId}/retry`, { method: 'POST' });
+
+/** Refunds the second payment of an order paid twice. @param {string} transactionId */
+export const refundExtraPaymentAdmin = (transactionId) =>
+  apiRequest(`/payments/admin/extra-payments/${transactionId}/refund`, { method: 'POST' });
+
 /** @returns {Promise<{ order: Object }>} */
 export const getOrderByIdAdmin = (id) => apiRequest(`${BASE}/admin/${id}`);
 
