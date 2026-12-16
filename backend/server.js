@@ -6,8 +6,12 @@
 // encoded id became undecodable on every single restart.
 require('dotenv').config({ quiet: true });
 
+// Stops a live server that is missing a required secret (see the file).
+require('./config/startupChecks').runStartupChecks();
+
 const express = require('express');
 const http = require('http');
+const helmet = require('helmet');
 const cors = require('cors')
 const cookieParser = require('cookie-parser')
 const connectDB = require('./config/dbConfig')
@@ -22,6 +26,7 @@ const keepAliveService = require('./services/keepAliveService');
 const paymentMaintenanceService = require('./services/paymentMaintenanceService');
 // Middlewares
 const { requestContext } = require('./middlewares/requestContext');
+const requireTrustedProxy = require('./middlewares/requireTrustedProxy');
 const vendorDetection = require('./middlewares/vendorDetection');
 const ensureVendorDataCached = require('./middlewares/ensureVendorDataCached');
 const ipCountryDetection = require('./middlewares/ipCountryDetection');
@@ -91,6 +96,17 @@ app.get('/healthz', (req, res) => {
 // so utils/logger.js's logException() can reach req.vendorId/req.user for
 // the ErrorLog it writes, without changing any existing logException() call site.
 app.use(requestContext);
+
+// Live: only requests that came through the frontend host (with its shared
+// secret) are served - see the middleware. Off when PROXY_SHARED_SECRET is unset.
+app.use(requireTrustedProxy);
+
+// Security headers (no sniffing, no framing, HSTS, etc). Resources are only
+// shared with the same site - the storefront loads /uploads from it in
+// development (localhost:5173 -> localhost:5000 is the same site).
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'same-site' }
+}));
 
 // The frontend reaches this API on its own origin (Vite proxy in development,
 // the frontend host's /api rewrite when live), so no other origin needs

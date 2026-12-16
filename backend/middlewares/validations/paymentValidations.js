@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const common = require('../../utils/common');
 const { VALID_PAYMENT_GATEWAYS } = require('../../constants/paymentGatewayConstants');
 const {
     CHECKOUT_ISSUE_REASONS,
@@ -8,11 +9,19 @@ const {
 } = require('../../constants/checkoutIssueConstants');
 
 // orderId is common.encodeId-encoded (see orderController.js's
-// formatOrderForResponse) - opaque-string check, decoded via
-// common.decodeId in paymentController.js before reaching the service.
-const objectId = () => Joi.string().trim().min(1).messages({
-    'string.min': '{{#label}} must be a valid id.',
-});
+// formatOrderForResponse), decoded via common.decodeId in
+// paymentController.js. Checked here that it really decodes to an ObjectId -
+// a tampered / garbage id is a 400, never a server error.
+const objectId = () => Joi.string().trim().min(1).max(200)
+    .custom((value, helpers) => {
+        const decoded = common.tryDecodeId(value);
+        return decoded && /^[a-f0-9]{24}$/i.test(decoded) ? value : helpers.error('any.invalid');
+    })
+    .messages({
+        'string.min': '{{#label}} must be a valid id.',
+        'string.max': '{{#label}} must be a valid id.',
+        'any.invalid': '{{#label}} must be a valid id.'
+    });
 
 const orderIdParamSchema = Joi.object({
     orderId: objectId().required().label('Order ID')

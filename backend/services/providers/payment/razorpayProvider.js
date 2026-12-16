@@ -204,8 +204,14 @@ const verifyTransaction = async ({ tranRef, credentials, order }) => {
 
         return await clientFor(credentials).paymentLink.fetch(tranRef)
             .then((raw) => {
-                const isPaid = raw?.status === 'paid';
                 const captured = capturedPaymentOf(raw);
+                // Only a captured payment is money received. A link reported
+                // paid without one is left open (checked again later) rather
+                // than recorded against the link id, which can't be refunded.
+                if (raw?.status === 'paid' && !captured?.payment_id) {
+                    return { isSuccess: false, isPaid: false, message: 'Razorpay reports the link paid but no captured payment was found yet.', raw };
+                }
+                const isPaid = raw?.status === 'paid';
                 return {
                     isSuccess: true,
                     isPaid,
@@ -301,6 +307,25 @@ const extractReference = (payload) => {
     }
 };
 
+// Razorpay's unique id of one webhook event (the same on every redelivery).
+const extractEventId = (headers) => {
+    try {
+        const eventId = headers?.['x-razorpay-event-id'];
+        return eventId ? String(eventId).slice(0, 100) : null;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Test-mode keys (rzp_test_...) take fake payments - see areTestPaymentsAllowed.
+const isTestCredentials = ({ credentials }) => {
+    try {
+        return modeOfKeyId(credentials?.clientKey) === 'test';
+    } catch (err) {
+        throw err;
+    }
+};
+
 // Razorpay refund status: 'pending' (on its way), 'processed', 'failed'.
 const mapRefundStatus = (status) => {
     try {
@@ -387,5 +412,7 @@ module.exports = {
     refund,
     fetchRefund,
     testCredentials,
-    modeOfKeyId
+    modeOfKeyId,
+    extractEventId,
+    isTestCredentials
 };

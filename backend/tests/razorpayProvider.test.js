@@ -113,3 +113,60 @@ test('saveRazorpayAccountSchema', () => {
     assert.ok(validate({ keyId: 'rzp_test_abcdefghijklmn', webhookSecret: 'abc' }).error, 'webhook secret too short');
     assert.ok(validate({ keyId: 'rzp_test_abcdefghijklmn', webhookSecret: 'has a space' }).error, 'webhook secret with spaces');
 });
+
+test('verifyTransaction: a paid link counts only with a captured payment', async () => {
+    const Module = require('module');
+    const Razorpay = require('razorpay');
+    const providerPath = require.resolve('../services/providers/payment/razorpayProvider');
+    let link = null;
+    const fakeClient = { paymentLink: { fetch: async () => link } };
+    delete require.cache[providerPath];
+    const originalLoad = Module._load;
+    Module._load = function load(request, ...rest) {
+        if (request === 'razorpay') {
+            const Fake = function Fake() { return fakeClient; };
+            Fake.validateWebhookSignature = Razorpay.validateWebhookSignature;
+            return Fake;
+        }
+        return originalLoad.call(this, request, ...rest);
+    };
+    try {
+        const stubbed = require('../services/providers/payment/razorpayProvider');
+        const args = { tranRef: 'plink_1', credentials: { clientKey: 'k', serverKey: 's' }, order: { currencyDecimalPlaces: 2 } };
+
+        link = { id: 'plink_1', status: 'paid', amount: 10000, amount_paid: 10000, currency: 'INR', payments: [{ payment_id: 'pay_1', status: 'captured' }] };
+        const paid = await stubbed.verifyTransaction(args);
+        assert.equal(paid.isSuccess, true);
+        assert.equal(paid.isPaid, true);
+        assert.equal(paid.transactionRef, 'pay_1');
+        assert.equal(paid.amount, 100);
+
+        link = { id: 'plink_1', status: 'paid', amount: 10000, amount_paid: 10000, currency: 'INR', payments: [{ payment_id: 'pay_1', status: 'authorized' }] };
+        const notCaptured = await stubbed.verifyTransaction(args);
+        assert.equal(notCaptured.isSuccess, false, 'left open, checked again later');
+        assert.equal(notCaptured.isPaid, false);
+    } finally {
+        Module._load = originalLoad;
+        delete require.cache[providerPath];
+    }
+});
+
+test('extractEventId and isTestCredentials', () => {
+    assert.equal(razorpayProvider.extractEventId({ 'x-razorpay-event-id': 'evt_123' }), 'evt_123');
+    assert.equal(razorpayProvider.extractEventId({}), null);
+    assert.equal(razorpayProvider.isTestCredentials({ credentials: { clientKey: 'rzp_test_abcdefghijklmn' } }), true);
+    assert.equal(razorpayProvider.isTestCredentials({ credentials: { clientKey: 'rzp_live_abcdefghijklmn' } }), false);
+});
+
+test('areTestPaymentsAllowed follows NODE_ENV', () => {
+    const { areTestPaymentsAllowed } = require('../services/paymentGatewayResolver');
+    const original = process.env.NODE_ENV;
+    try {
+        process.env.NODE_ENV = 'production';
+        assert.equal(areTestPaymentsAllowed(), false);
+        process.env.NODE_ENV = 'development';
+        assert.equal(areTestPaymentsAllowed(), true);
+    } finally {
+        process.env.NODE_ENV = original;
+    }
+});

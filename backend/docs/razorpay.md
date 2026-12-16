@@ -106,6 +106,30 @@ Meanwhile Razorpay POSTs payment_link.paid to /api/payments/callback/razorpay
   own order emails. The customer's name, email and phone pre-fill the
   Razorpay page.
 
+## Security hardening
+
+- **One start at a time.** `initiate` takes an atomic per-order lock
+  (`Order.payment.initiateLockUntil`, `PAYMENT_INITIATE_LOCK_MS`). A second
+  start (double click, second tab) gets 409. A start never writes off another
+  start's attempt that is still being created, and is refused (502) while an
+  earlier link couldn't be cancelled - so an order never has two payable links.
+- **Atomic order updates.** An order takes a payment only while it isn't paid
+  (`findOneAndUpdate` on `payment.status`); a second payment verified at the
+  same moment becomes a DUPLICATE alert. Failed attempts never overwrite a paid
+  status. COD / bank transfer selection is atomic the same way.
+- **Only captured payments count.** A link reported `paid` without a captured
+  payment is left open and checked again later.
+- **Test keys on the live server** (`NODE_ENV=production`): refused on save,
+  hidden at checkout, refused on `initiate`.
+- **Webhook event ids** (`X-Razorpay-Event-Id`) are stored
+  (`PaymentWebhookEvent`, 30 days) after successful processing; a redelivery is
+  answered 200 without processing. Refund webhooks claim the status change
+  atomically, so a failed refund is taken off the order once.
+- **Rate limits** (`middlewares/rateLimiters.js`): initiate 10 / 10 min, status
+  40 / min, other customer routes 30 / min (per customer); admin 30 / min (per
+  admin); webhook 300 / min (per vendor + IP).
+- **Checkout** only charges for this vendor's Active products, variants and sizes.
+
 ## Background upkeep and alerts
 
 - `services/paymentMaintenanceService.js` runs every 5 minutes. It asks
