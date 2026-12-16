@@ -259,6 +259,15 @@ const orderPaymentSchema = new mongoose.Schema(
         refundedAt: {
             type: Date,
             default: null
+        },
+
+        // Set while a gateway payment page is being started for this order
+        // (paymentService.initiateOnlinePayment) - a second start before it
+        // passes is refused, so two quick "Pay Now" clicks can never create
+        // two payable pages. Expires on its own if the request dies.
+        initiateLockUntil: {
+            type: Date,
+            default: null
         }
     },
     {

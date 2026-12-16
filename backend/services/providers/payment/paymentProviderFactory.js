@@ -14,6 +14,8 @@ const { PAYMENT_GATEWAYS } = require('../../../constants/paymentGatewayConstants
 //   fetchRefund({ gatewayRefundRef, credentials }) -> Promise<{ isSuccess, refundStatus }>
 //   findRefund({ paymentRef, idempotencyKey, credentials }) -> Promise<{ isSuccess, found, refundStatus, gatewayRefundRef }>
 //   testCredentials({ credentials }) -> Promise<{ isSuccess, message }>
+//   extractEventId(headers) -> string|null   (the gateway's webhook event id, for redelivery dedupe)
+//   isTestCredentials({ credentials }) -> boolean   (test-mode keys - refused on the live server)
 const providers = {
     [PAYMENT_GATEWAYS.PAYTABS]: paytabsProvider,
     [PAYMENT_GATEWAYS.STRIPE]: stripeProvider,

@@ -1,6 +1,6 @@
 const VendorPaymentGatewayCredentials = require('../models/VendorPaymentGatewayCredentials');
 const razorpayProvider = require('./providers/payment/razorpayProvider');
-const { resolvePaymentGateway } = require('./paymentGatewayResolver');
+const { resolvePaymentGateway, areTestPaymentsAllowed } = require('./paymentGatewayResolver');
 const { PAYMENT_GATEWAYS } = require('../constants/paymentGatewayConstants');
 const logger = require('../utils/logger');
 const common = require('../utils/common');
@@ -81,6 +81,13 @@ const saveRazorpayAccount = async (vendorId, userId, vendorDomain, data, website
     try {
         if (!isRazorpayGranted(websiteMasterData, companyMasterData)) {
             return common.returnResult(false, 403, 'Razorpay is not available for your store.');
+        }
+
+        // Test keys take fake payments - on the live server they would mark
+        // real orders paid.
+        if (razorpayProvider.modeOfKeyId(data.keyId) === 'test' && !areTestPaymentsAllowed()) {
+            logger.logInfo(0, 1, 'Vendor tried to save Razorpay TEST keys on the live server', { vendorId });
+            return common.returnResult(false, 400, 'Test keys (rzp_test_...) can\'t be used on the live store. Use your Live Key ID and Key Secret (rzp_live_...) from Razorpay Dashboard > Account & Settings > API Keys in Live mode.');
         }
 
         let credentials = await VendorPaymentGatewayCredentials.findOne({ vendorId, gateway: GATEWAY });

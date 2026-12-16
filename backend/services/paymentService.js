@@ -1,17 +1,20 @@
 const crypto = require('crypto');
 const Order = require('../models/Order');
 const PaymentTransaction = require('../models/PaymentTransaction');
+const PaymentWebhookEvent = require('../models/PaymentWebhookEvent');
 const paymentProviderFactory = require('./providers/payment/paymentProviderFactory');
 const vendorPaymentGatewayCredentialsService = require('./vendorPaymentGatewayCredentialsService');
 const paymentRefundService = require('./paymentRefundService');
-const { resolvePaymentGateway } = require('./paymentGatewayResolver');
+const { resolvePaymentGateway, areTestPaymentsAllowed } = require('./paymentGatewayResolver');
 const paymentAlertService = require('./paymentAlertService');
 const {
     PAYMENT_METHODS,
     PAYMENT_TRANSACTION_STATUSES,
     PAYMENT_ALERT_TYPES,
     PAYMENT_RECONCILE_MIN_AGE_MS,
-    PAYMENT_RECONCILE_MAX_AGE_MS
+    PAYMENT_RECONCILE_MAX_AGE_MS,
+    PAYMENT_INITIATE_LOCK_MS,
+    PAID_ORDER_PAYMENT_STATUSES
 } = require('../constants/paymentGatewayConstants');
 const { ORDER_NOTIFICATION_TYPES } = require('../constants/orderRealtimeConstants');
 const { notifyOrderChanged } = require('./orderRealtimeService');
@@ -43,6 +46,29 @@ const isSameAmount = (a, b, decimalPlaces) => {
     try {
         const factor = 10 ** (Number.isInteger(decimalPlaces) ? decimalPlaces : 2);
         return Math.round(Number(a) * factor) === Math.round(Number(b) * factor);
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Puts an order freshly read from the database (lean) back into the in-memory
+// document the caller holds, without marking anything changed - so a later
+// save() of that document never writes stale payment fields back.
+const refreshOrder = (order, savedOrder) => {
+    try {
+        if (savedOrder) order.init(savedOrder);
+        return order;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Test-mode gateway keys on the live server - refused (see areTestPaymentsAllowed).
+const isBlockedTestCredentials = (provider, credentials) => {
+    try {
+        return !areTestPaymentsAllowed()
+            && typeof provider.isTestCredentials === 'function'
+            && provider.isTestCredentials({ credentials }) === true;
     } catch (err) {
         throw err;
     }
@@ -82,23 +108,44 @@ const closeAttempt = async (vendorId, order, attempt, provider, credentials, rea
 // Before a new attempt: an earlier attempt that is still open at the gateway
 // (e.g. a Razorpay link the customer left) is settled (closeAttempt), so it
 // can never be paid on top of the new one.
-// Returns true when the order turned out to be paid.
+// Returns { isPaid, isStillOpen, isInProgress }:
+//   isPaid       - the order turned out to be paid
+//   isStillOpen  - an earlier page couldn't be closed, so a new one must not be made
+//   isInProgress - another request is still creating its page (no gateway ref yet)
 const closeOpenAttempts = async (vendorId, order, provider, credentials, gatewayKey) => {
     try {
+        const result = { isPaid: false, isStillOpen: false, isInProgress: false };
         const openAttempts = await PaymentTransaction.find({
             vendorId, orderId: order._id, gateway: gatewayKey, transactionStatus: PAYMENT_TRANSACTION_STATUSES.INITIATED
         });
+        const inProgressSince = new Date(Date.now() - PAYMENT_INITIATE_LOCK_MS);
         for (const attempt of openAttempts) {
             if (!attempt.gatewayTransactionRef) {
-                attempt.transactionStatus = PAYMENT_TRANSACTION_STATUSES.FAILED;
-                attempt.failureReason = 'Replaced by a newer payment attempt.';
-                await attempt.save();
+                // Still being created by another request: its page may exist at
+                // the gateway any moment, so it is never written off here.
+                if (attempt.createdAt > inProgressSince) {
+                    result.isInProgress = true;
+                    return result;
+                }
+                // Older than the initiate lock: that request died before saving
+                // the gateway's reference - claimed atomically, never overwritten.
+                await claimTransaction(attempt, {
+                    transactionStatus: PAYMENT_TRANSACTION_STATUSES.FAILED,
+                    failureReason: 'The payment attempt was interrupted before it started.'
+                });
                 continue;
             }
             const closed = await closeAttempt(vendorId, order, attempt, provider, credentials, 'Replaced by a newer payment attempt.');
-            if (closed.isPaid) return true;
+            if (closed.isPaid) {
+                result.isPaid = true;
+                return result;
+            }
+            if (closed.isStillOpen) {
+                result.isStillOpen = true;
+                return result;
+            }
         }
-        return false;
+        return result;
     } catch (err) {
         throw err;
     }
@@ -134,10 +181,18 @@ const closeOpenPaymentsForOrder = async (vendorId, orderId, reason) => {
         // An already expired page is recorded as FAILED on the way. Here it is
         // only being closed, so the order stays PENDING - otherwise a later
         // step could no longer mark it paid (cash, payment at delivery).
+        // Atomic: only a FAILED payment goes back to PENDING, never one that
+        // was paid in the meantime.
         if (wasPending && order.payment.status === 'FAILED') {
-            order.payment.status = 'PENDING';
-            await order.save();
-            notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+            const reopened = await Order.findOneAndUpdate(
+                { _id: order._id, vendorId, 'payment.status': 'FAILED' },
+                { $set: { 'payment.status': 'PENDING' } },
+                { returnDocument: 'after' }
+            ).lean();
+            if (reopened) {
+                refreshOrder(order, reopened);
+                notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+            }
         }
         return result;
     } catch (err) {
@@ -199,12 +254,70 @@ const closeOpenPaymentsBeforeMethodChange = async (vendorId, orderId, isByAdmin 
     }
 };
 
+// Takes the order's "payment being started" lock (Order.payment.initiateLockUntil)
+// atomically. Returns the locked order with its lock time, or null when another
+// request holds it.
+const acquireInitiateLock = async (vendorId, orderId) => {
+    try {
+        const now = new Date();
+        const lockUntil = new Date(now.getTime() + PAYMENT_INITIATE_LOCK_MS);
+        const order = await Order.findOneAndUpdate(
+            {
+                _id: orderId,
+                vendorId,
+                $or: [{ 'payment.initiateLockUntil': null }, { 'payment.initiateLockUntil': { $lte: now } }]
+            },
+            { $set: { 'payment.initiateLockUntil': lockUntil } },
+            { returnDocument: 'after' }
+        );
+        return order ? { order, lockUntil } : null;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Releases the lock - only this request's own (a lock that expired and was
+// taken by another request is left alone).
+const releaseInitiateLock = async (vendorId, orderId, lockUntil) => {
+    try {
+        await Order.updateOne(
+            { _id: orderId, vendorId, 'payment.initiateLockUntil': lockUntil },
+            { $set: { 'payment.initiateLockUntil': null } }
+        );
+    } catch (err) {
+        throw err;
+    }
+};
+
 const initiateOnlinePayment = async (vendorId, userId, orderId, vendorDomain, websiteMasterData, companyMasterData, companySettingsData) => {
     try {
-        const order = await Order.findOne({ _id: orderId, vendorId, userId, status: { $ne: 'D' } });
-        if (!order) {
+        const found = await Order.exists({ _id: orderId, vendorId, userId, status: { $ne: 'D' } });
+        if (!found) {
             return common.returnResult(false, 404, 'Order not found.');
         }
+
+        // One start at a time per order: two quick "Pay Now" clicks (or two
+        // tabs) can never each create a payable gateway page.
+        const lock = await acquireInitiateLock(vendorId, found._id);
+        if (!lock) {
+            logger.logInfo(0, 1, 'Payment start refused - another start is in progress for this order', { vendorId, orderId });
+            return common.returnResult(false, 409, 'A payment for this order is already being started. Please wait a moment and try again.');
+        }
+
+        try {
+            return await startPaymentAttempt(vendorId, userId, lock.order, vendorDomain, websiteMasterData, companyMasterData, companySettingsData);
+        } finally {
+            await releaseInitiateLock(vendorId, found._id, lock.lockUntil);
+        }
+    } catch (err) {
+        throw err;
+    }
+};
+
+// The body of initiateOnlinePayment - runs while the order's initiate lock is held.
+const startPaymentAttempt = async (vendorId, userId, order, vendorDomain, websiteMasterData, companyMasterData, companySettingsData) => {
+    try {
+        const orderId = order._id;
 
         if (order.payment.status === 'PAID') {
             return common.returnResult(false, 409, 'This order has already been paid.');
@@ -250,9 +363,25 @@ const initiateOnlinePayment = async (vendorId, userId, orderId, vendorDomain, we
         }
 
         const provider = paymentProviderFactory.getProvider(gatewayKey);
-        const alreadyPaid = await closeOpenAttempts(vendorId, order, provider, credentials, gatewayKey);
-        if (alreadyPaid) {
+
+        // Test keys take fake payments - on the live server they would mark a
+        // real order paid.
+        if (isBlockedTestCredentials(provider, credentials)) {
+            logger.logWarning('Payment start refused - the store has gateway TEST keys on the live server', {
+                additionalData: { vendorId: String(vendorId), orderId: String(orderId), gatewayKey }
+            });
+            return common.returnResult(false, 403, 'Online payment is currently unavailable for this store.');
+        }
+
+        const earlier = await closeOpenAttempts(vendorId, order, provider, credentials, gatewayKey);
+        if (earlier.isPaid) {
             return common.returnResult(false, 409, 'This order has already been paid.');
+        }
+        if (earlier.isInProgress) {
+            return common.returnResult(false, 409, 'A payment for this order is already being started. Please wait a moment and try again.');
+        }
+        if (earlier.isStillOpen) {
+            return common.returnResult(false, 502, "Your earlier online payment page is still open and couldn't be closed. Please try again in a moment.");
         }
 
         // Max 40 chars (Razorpay's reference_id limit) - orderNumber is short.
@@ -287,33 +416,54 @@ const initiateOnlinePayment = async (vendorId, userId, orderId, vendorDomain, we
         const sessionResult = await provider.createSession({ order, transaction, returnUrl, callbackUrl, credentials, customer });
 
         if (!sessionResult.isSuccess) {
-            transaction.transactionStatus = PAYMENT_TRANSACTION_STATUSES.FAILED;
-            transaction.failureReason = sessionResult.message || 'Gateway did not return a payment session.';
-            transaction.rawInitiateResponse = sessionResult.raw || null;
-            await transaction.save();
-            logger.logInfo(0, 1, 'Payment gateway failed to create a session', { vendorId, orderId, gatewayKey });
+            await claimTransaction(transaction, {
+                transactionStatus: PAYMENT_TRANSACTION_STATUSES.FAILED,
+                failureReason: sessionResult.message || 'Gateway did not return a payment session.',
+                rawInitiateResponse: sessionResult.raw || null
+            });
+            logger.logInfo(0, 1, 'Payment gateway failed to create a session', { vendorId, orderId, gatewayKey, transactionId: transaction._id });
             return common.returnResult(false, 502, 'Unable to initiate payment with the gateway. Please try again.');
         }
 
-        transaction.redirectUrl = sessionResult.redirectUrl;
-        transaction.gatewayTransactionRef = sessionResult.gatewayTransactionRef || null;
-        transaction.rawInitiateResponse = sessionResult.raw || null;
-        await transaction.save();
+        // Atomic, and only while the attempt is still open - never overwrites
+        // a status another path has already set.
+        const withPage = await PaymentTransaction.findOneAndUpdate(
+            { _id: transaction._id, transactionStatus: PAYMENT_TRANSACTION_STATUSES.INITIATED },
+            { $set: {
+                redirectUrl: sessionResult.redirectUrl,
+                gatewayTransactionRef: sessionResult.gatewayTransactionRef || null,
+                rawInitiateResponse: sessionResult.raw || null
+            } },
+            { returnDocument: 'after' }
+        );
+        if (!withPage) {
+            if (typeof provider.cancelSession === 'function' && sessionResult.gatewayTransactionRef) {
+                await provider.cancelSession({ tranRef: sessionResult.gatewayTransactionRef, credentials });
+            }
+            return common.returnResult(false, 409, 'This order was just updated by the store. Please refresh it and try again.');
+        }
 
         // The order may have been cancelled or repriced while the gateway was
         // creating the page - if so, close it instead of sending the customer there.
         const current = await Order.findOne({ _id: order._id, vendorId }).select('cancelledAt grandTotal payment.status').lean();
-        if (!current || current.cancelledAt || current.payment?.status === 'PAID' || !isSameAmount(current.grandTotal, transaction.amount, order.currencyDecimalPlaces)) {
+        if (!current || current.cancelledAt || PAID_ORDER_PAYMENT_STATUSES.includes(current.payment?.status) || !isSameAmount(current.grandTotal, transaction.amount, order.currencyDecimalPlaces)) {
             await closeOpenPaymentsForOrder(vendorId, order._id, 'The order changed while the payment was being started.');
             return common.returnResult(false, 409, 'This order was just updated by the store. Please refresh it and try again.');
         }
 
-        order.payment.method = PAYMENT_METHODS.ONLINE;
-        order.payment.gateway = gatewayKey;
-        await order.save();
-        notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+        const updatedOrder = await Order.findOneAndUpdate(
+            { _id: order._id, vendorId, 'payment.status': { $nin: PAID_ORDER_PAYMENT_STATUSES } },
+            { $set: { 'payment.method': PAYMENT_METHODS.ONLINE, 'payment.gateway': gatewayKey } },
+            { returnDocument: 'after' }
+        );
+        if (updatedOrder) {
+            notifyOrderChanged(updatedOrder, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+        }
 
-        logger.logInfo(1, 0, 'Payment session created', { vendorId, orderId, gatewayKey, transactionId: transaction._id });
+        logger.logInfo(1, 0, 'Payment session created', {
+            vendorId, orderId, gatewayKey, transactionId: transaction._id,
+            gatewayReferenceId, gatewayTransactionRef: withPage.gatewayTransactionRef
+        });
         return common.returnResult(true, 200, 'Payment session created successfully.', { redirectUrl: sessionResult.redirectUrl, transactionId: transaction._id });
     } catch (err) {
         throw err;
@@ -331,6 +481,11 @@ const refuseMethodChange = (order) => {
         }
         if (order.cancelledAt) {
             return common.returnResult(false, 409, 'This order was cancelled and can no longer be paid.');
+        }
+        // An online payment page is being created right now - it could not be
+        // closed yet, so the method can't change under it.
+        if (order.payment.initiateLockUntil && order.payment.initiateLockUntil > new Date()) {
+            return common.returnResult(false, 409, 'An online payment for this order is being started. Please wait a moment and try again.');
         }
         return null;
     } catch (err) {
@@ -358,12 +513,16 @@ const selectCashOnDelivery = async (vendorId, userId, orderId, companySettingsDa
         if (!paymentLinks.isSuccess) {
             return paymentLinks;
         }
-        order = await Order.findById(order._id);
-
-        order.payment.method = PAYMENT_METHODS.COD;
-        order.payment.gateway = null;
-        order.updatedBy = userId;
-        await order.save();
+        // Atomic, and only while the order is still unpaid and open - a
+        // payment that arrived a moment ago is never overwritten.
+        order = await Order.findOneAndUpdate(
+            { _id: order._id, vendorId, cancelledAt: null, 'payment.status': { $nin: PAID_ORDER_PAYMENT_STATUSES } },
+            { $set: { 'payment.method': PAYMENT_METHODS.COD, 'payment.gateway': null, updatedBy: userId } },
+            { returnDocument: 'after' }
+        );
+        if (!order) {
+            return common.returnResult(false, 409, 'This order was just updated. Please refresh it and try again.');
+        }
         notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
 
         logger.logInfo(1, 0, 'Cash on Delivery selected for order', { vendorId, orderId });
@@ -390,6 +549,10 @@ const resolveCheckoutGateway = async (vendorId, websiteMasterData, companyMaster
         }
         const summary = await vendorPaymentGatewayCredentialsService.fetchCredentialsSummary(vendorId, gatewayKey);
         if (!summary || summary.isActive !== true || summary.status === 'D') {
+            return null;
+        }
+        // Test keys are never offered on the live server.
+        if (summary.mode === 'test' && !areTestPaymentsAllowed()) {
             return null;
         }
         return { key: gatewayKey, name: paymentRefundService.gatewayName(gatewayKey) };
@@ -476,12 +639,16 @@ const selectManualTransfer = async (vendorId, userId, orderId, websiteMasterData
         if (!paymentLinks.isSuccess) {
             return paymentLinks;
         }
-        order = await Order.findById(order._id);
-
-        order.payment.method = PAYMENT_METHODS.ONLINE;
-        order.payment.gateway = null;
-        order.updatedBy = userId;
-        await order.save();
+        // Atomic, and only while the order is still unpaid and open - a
+        // payment that arrived a moment ago is never overwritten.
+        order = await Order.findOneAndUpdate(
+            { _id: order._id, vendorId, cancelledAt: null, 'payment.status': { $nin: PAID_ORDER_PAYMENT_STATUSES } },
+            { $set: { 'payment.method': PAYMENT_METHODS.ONLINE, 'payment.gateway': null, updatedBy: userId } },
+            { returnDocument: 'after' }
+        );
+        if (!order) {
+            return common.returnResult(false, 409, 'This order was just updated. Please refresh it and try again.');
+        }
         notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
 
         logger.logInfo(1, 0, 'QR / bank transfer selected for order', { vendorId, orderId });
@@ -546,15 +713,18 @@ const applyVerifiedOutcome = async (vendorId, transaction, order, provider, cred
                 rawCallbackResponse: rawPayload || verifyResult.raw || null
             });
             if (claimed) {
-                order.payment.status = 'FAILED';
-                await order.save();
+                // Never takes the paid status off an order another payment settled.
+                await markOrderPaymentFailed(vendorId, order);
                 await paymentAlertService.raisePaymentAlert({
                     vendorId, transaction, order, type: PAYMENT_ALERT_TYPES.AMOUNT_MISMATCH,
                     paymentRef: verifyResult.transactionRef, amount: verifyResult.amount
                 });
                 notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
             }
-            logger.logInfo(0, 1, 'Payment amount/currency mismatch detected', { vendorId, orderId: order._id, transactionId: transaction._id });
+            logger.logInfo(0, 1, 'Payment amount/currency mismatch detected', {
+                vendorId, orderId: order._id, transactionId: transaction._id,
+                gatewayTransactionRef: transaction.gatewayTransactionRef, paymentRef: verifyResult.transactionRef
+            });
             return { isPaid: false, isPending: false, result: common.returnResult(false, 502, 'Payment amount mismatch detected.') };
         }
 
@@ -571,26 +741,44 @@ const applyVerifiedOutcome = async (vendorId, transaction, order, provider, cred
         transaction.transactionStatus = claimed.transactionStatus;
 
         if (verifyResult.isPaid) {
-            if (['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(order.payment.status) && order.payment.transactionId !== verifyResult.transactionRef) {
-                // Paid twice (another attempt, or by hand) - the first payment
-                // stays on the order; the vendor refunds this one from it.
-                await paymentAlertService.raisePaymentAlert({
-                    vendorId, transaction, order, type: PAYMENT_ALERT_TYPES.DUPLICATE,
-                    paymentRef: verifyResult.transactionRef, amount: verifyResult.amount
+            // Atomic: only an order that isn't paid yet takes this payment. Two
+            // payments verified at the same moment can't both become "the"
+            // payment - the loser is raised as a duplicate below.
+            const paidOrder = await Order.findOneAndUpdate(
+                { _id: order._id, vendorId, 'payment.status': { $nin: PAID_ORDER_PAYMENT_STATUSES } },
+                { $set: {
+                    'payment.status': 'PAID',
+                    'payment.method': PAYMENT_METHODS.ONLINE,
+                    'payment.gateway': transaction.gateway,
+                    'payment.transactionId': verifyResult.transactionRef,
+                    'payment.amount': verifyResult.amount,
+                    'payment.paidAt': new Date()
+                } },
+                { returnDocument: 'after' }
+            ).lean();
+
+            if (!paidOrder) {
+                const current = await Order.findOne({ _id: order._id, vendorId }).lean();
+                refreshOrder(order, current);
+                if (current && current.payment?.transactionId !== verifyResult.transactionRef) {
+                    // Paid twice (another attempt, or by hand) - the first payment
+                    // stays on the order; the vendor refunds this one from it.
+                    await paymentAlertService.raisePaymentAlert({
+                        vendorId, transaction, order, type: PAYMENT_ALERT_TYPES.DUPLICATE,
+                        paymentRef: verifyResult.transactionRef, amount: verifyResult.amount
+                    });
+                    notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
+                }
+                logger.logInfo(0, 1, 'Payment arrived for an order that was already paid', {
+                    vendorId, orderId: order._id, transactionId: transaction._id,
+                    gatewayTransactionRef: transaction.gatewayTransactionRef, paymentRef: verifyResult.transactionRef
                 });
-                notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
                 return { isPaid: true, isPending: false, result: common.returnResult(true, 200, 'Callback processed successfully.') };
             }
-            order.payment.status = 'PAID';
-            order.payment.method = PAYMENT_METHODS.ONLINE;
-            order.payment.gateway = transaction.gateway;
-            order.payment.transactionId = verifyResult.transactionRef;
-            order.payment.amount = verifyResult.amount;
-            order.payment.paidAt = new Date();
-        } else if (order.payment.status !== 'PAID') {
-            order.payment.status = 'FAILED';
+            refreshOrder(order, paidOrder);
+        } else {
+            await markOrderPaymentFailed(vendorId, order);
         }
-        await order.save();
         notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.PAYMENT_UPDATED);
 
         // The money was taken, so it is recorded - but the vendor has to settle
@@ -603,8 +791,29 @@ const applyVerifiedOutcome = async (vendorId, transaction, order, provider, cred
             });
         }
 
-        logger.logInfo(1, 0, 'Payment result recorded',{ vendorId, orderId: order._id, transactionId: transaction._id, isPaid: verifyResult.isPaid });
+        logger.logInfo(1, 0, 'Payment result recorded', {
+            vendorId, orderId: order._id, transactionId: transaction._id, isPaid: verifyResult.isPaid,
+            gatewayReferenceId: transaction.gatewayReferenceId,
+            gatewayTransactionRef: transaction.gatewayTransactionRef,
+            paymentRef: verifyResult.isPaid ? verifyResult.transactionRef : null
+        });
         return { isPaid: verifyResult.isPaid, isPending: false, result: common.returnResult(true, 200, 'Callback processed successfully.') };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// A payment attempt failed: the order's payment becomes FAILED - atomically,
+// and only while it isn't paid (never overwrites a payment that arrived).
+const markOrderPaymentFailed = async (vendorId, order) => {
+    try {
+        const failedOrder = await Order.findOneAndUpdate(
+            { _id: order._id, vendorId, 'payment.status': { $nin: PAID_ORDER_PAYMENT_STATUSES } },
+            { $set: { 'payment.status': 'FAILED' } },
+            { returnDocument: 'after' }
+        ).lean();
+        refreshOrder(order, failedOrder);
+        return failedOrder;
     } catch (err) {
         throw err;
     }
@@ -626,15 +835,58 @@ const handleGatewayCallback = async (vendorId, gatewayKey, rawPayload, rawBody =
 
         if (typeof provider.verifyWebhookSignature === 'function') {
             if (!credentials) {
+                logger.logInfo(0, 1, 'Payment webhook refused - no active gateway credentials', { vendorId, gatewayKey });
                 return common.returnResult(false, 401, 'No active gateway credentials found for this vendor.');
             }
             const signature = provider.verifyWebhookSignature({ rawBody, headers, credentials });
             if (!signature.isSuccess) {
-                logger.logInfo(0, 1, 'Payment webhook with a bad signature refused', { vendorId, gatewayKey, message: signature.message });
+                logger.logWarning('Payment webhook with a bad signature refused', {
+                    additionalData: { vendorId: String(vendorId), gatewayKey, message: signature.message }
+                });
                 return common.returnResult(false, 401, signature.message);
             }
         }
 
+        // A redelivered event that was already processed is answered at once.
+        const eventId = typeof provider.extractEventId === 'function' ? provider.extractEventId(headers) : null;
+        const eventName = typeof rawPayload?.event === 'string' ? rawPayload.event.slice(0, 100) : null;
+        if (eventId && await PaymentWebhookEvent.exists({ vendorId, gateway: gatewayKey, eventId })) {
+            logger.logInfo(1, 0, 'Duplicate payment webhook event ignored', { vendorId, gatewayKey, eventId, event: eventName });
+            return common.returnResult(true, 200, 'Event already processed.');
+        }
+
+        const result = await processGatewayEvent(vendorId, gatewayKey, provider, credentials, rawPayload);
+
+        logger.logInfo(result.isSuccess ? 1 : 0, result.isSuccess ? 0 : 1, 'Payment webhook processed', {
+            vendorId, gatewayKey, eventId, event: eventName, statusCode: result.statusCode, message: result.message
+        });
+        if (eventId && result.isSuccess) {
+            await recordWebhookEvent(vendorId, gatewayKey, eventId, eventName, result.statusCode);
+        }
+        return result;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Remembers a processed webhook event. Two deliveries finishing together both
+// try to save it - the unique index keeps one, the other is not an error.
+const recordWebhookEvent = async (vendorId, gatewayKey, eventId, eventName, statusCode) => {
+    try {
+        await PaymentWebhookEvent.create({
+            vendorId, gateway: gatewayKey, eventId, event: eventName, resultStatusCode: statusCode, processedAt: new Date()
+        }).catch((saveErr) => {
+            if (saveErr?.code !== 11000) throw saveErr;
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// One signature-checked webhook event: payment pages are re-verified with the
+// gateway, refunds handed to paymentRefundService, others ignored.
+const processGatewayEvent = async (vendorId, gatewayKey, provider, credentials, rawPayload) => {
+    try {
         const { cartId, tranRef, isIgnoredEvent, refund } = provider.extractReference(rawPayload);
 
         if (isIgnoredEvent) {
@@ -649,7 +901,7 @@ const handleGatewayCallback = async (vendorId, gatewayKey, rawPayload, rawBody =
             return common.returnResult(false, 400, 'Missing cart reference in callback payload.');
         }
 
-        const transaction = await PaymentTransaction.findOne({ vendorId, gatewayReferenceId: cartId });
+        const transaction = await PaymentTransaction.findOne({ vendorId, gatewayReferenceId: String(cartId) });
         if (!transaction) {
             return common.returnResult(false, 404, 'Payment transaction not found.');
         }
@@ -660,17 +912,19 @@ const handleGatewayCallback = async (vendorId, gatewayKey, rawPayload, rawBody =
         }
 
         if (!credentials) {
-            transaction.transactionStatus = PAYMENT_TRANSACTION_STATUSES.FAILED;
-            transaction.failureReason = 'No active gateway credentials found for this vendor.';
-            await transaction.save();
+            await claimTransaction(transaction, {
+                transactionStatus: PAYMENT_TRANSACTION_STATUSES.FAILED,
+                failureReason: 'No active gateway credentials found for this vendor.'
+            });
             return common.returnResult(false, 500, 'No active gateway credentials found for this vendor.');
         }
 
         const order = await Order.findOne({ _id: transaction.orderId, vendorId });
         if (!order) {
-            transaction.transactionStatus = PAYMENT_TRANSACTION_STATUSES.FAILED;
-            transaction.failureReason = 'Order not found for this transaction.';
-            await transaction.save();
+            await claimTransaction(transaction, {
+                transactionStatus: PAYMENT_TRANSACTION_STATUSES.FAILED,
+                failureReason: 'Order not found for this transaction.'
+            });
             return common.returnResult(false, 404, 'Order not found for this transaction.');
         }
 

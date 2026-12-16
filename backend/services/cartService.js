@@ -2066,7 +2066,10 @@ const checkoutCart = async (vendorId, cartOwner, userId, locationContext, compan
         }
 
         const productIds = cart.products.map((p) => p.productId);
-        const liveProducts = await Product.find({ _id: { $in: productIds } });
+        // Only this vendor's live (Active) products can be bought - a product,
+        // variant or size made inactive / deleted after it went into the cart
+        // stays in the cart but is never charged for.
+        const liveProducts = await Product.find({ _id: { $in: productIds }, vendorId, status: 'A' });
         const liveProductMap = new Map(liveProducts.map((p) => [p._id.toString(), p]));
 
         const allowOutOfStock = companySettingsData?.allowOutOfStockProductsAdding === true;
@@ -2076,9 +2079,20 @@ const checkoutCart = async (vendorId, cartOwner, userId, locationContext, compan
         for (const productEntry of cart.products) {
             const liveProduct = liveProductMap.get(productEntry.productId.toString());
             for (const variantEntry of productEntry.variants) {
-                const liveVariant = liveProduct.variants.id(variantEntry.variantId);
+                const liveVariant = liveProduct ? liveProduct.variants.id(variantEntry.variantId) : null;
                 for (const sizeEntry of variantEntry.sizes) {
-                    const liveSize = liveVariant.sizes.id(sizeEntry.sizeId);
+                    const liveSize = liveVariant ? liveVariant.sizes.id(sizeEntry.sizeId) : null;
+
+                    if (!liveSize || liveVariant.status !== 'A' || liveSize.status !== 'A') {
+                        sizeEntry.isCheckedOut = false;
+                        ineligibleItems.push({
+                            productName: productEntry.productName,
+                            variantName: variantEntry.variantName,
+                            sizeName: sizeEntry.sizeName,
+                            reason: 'This item is no longer available. It will remain in your cart.'
+                        });
+                        continue;
+                    }
 
                     if (liveSize.stock < sizeEntry.quantity) {
                         sizeEntry.isCheckedOut = false;

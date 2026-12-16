@@ -94,6 +94,19 @@ const PAYMENT_RECONCILE_MIN_AGE_MS = 5 * 60 * 1000;
 const PAYMENT_RECONCILE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MIN_UNPAID_ORDER_EXPIRY_MINUTES = RAZORPAY_PAYMENT_LINK_EXPIRY_MINUTES;
 
+// How long one "start a gateway payment" request holds its order's lock
+// (Order.payment.initiateLockUntil). Longer than the gateway call can take,
+// short enough that a crashed request doesn't block the customer for long.
+const PAYMENT_INITIATE_LOCK_MS = 2 * 60 * 1000;
+
+// Order payment statuses that mean the money already arrived.
+const PAID_ORDER_PAYMENT_STATUSES = ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'];
+
+// A processed gateway webhook event id is remembered this long, so a
+// redelivered event is answered without being processed again (Razorpay
+// retries for 24 hours).
+const PAYMENT_WEBHOOK_EVENT_RETENTION_SECONDS = 30 * 24 * 60 * 60;
+
 const VALID_PAYMENT_REFUND_SOURCES = Object.values(PAYMENT_REFUND_SOURCES);
 
 module.exports = {
@@ -103,6 +116,9 @@ module.exports = {
     PAYMENT_RECONCILE_MIN_AGE_MS,
     PAYMENT_RECONCILE_MAX_AGE_MS,
     MIN_UNPAID_ORDER_EXPIRY_MINUTES,
+    PAYMENT_INITIATE_LOCK_MS,
+    PAID_ORDER_PAYMENT_STATUSES,
+    PAYMENT_WEBHOOK_EVENT_RETENTION_SECONDS,
     PAYMENT_GATEWAYS,
     SELF_SERVICE_PAYMENT_GATEWAYS,
     RAZORPAY_PAYMENT_LINK_EXPIRY_MINUTES,

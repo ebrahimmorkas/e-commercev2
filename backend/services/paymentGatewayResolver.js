@@ -17,6 +17,18 @@ const resolvePaymentGateway = (websiteMasterData, companyMasterData) => {
     }
 };
 
+// Gateway test keys (e.g. Razorpay rzp_test_...) take fake payments. On the
+// live server (NODE_ENV=production) they would mark real orders paid, so they
+// are refused there - only development / local servers may use them.
+const areTestPaymentsAllowed = () => {
+    try {
+        return process.env.NODE_ENV !== 'production';
+    } catch (err) {
+        throw err;
+    }
+};
+
 module.exports = {
-    resolvePaymentGateway
+    resolvePaymentGateway,
+    areTestPaymentsAllowed
 };

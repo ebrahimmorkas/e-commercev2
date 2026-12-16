@@ -8,6 +8,13 @@ const vendorDetection = require('../middlewares/vendorDetection');
 const ensureVendorDataCached = require('../middlewares/ensureVendorDataCached');
 const validate = require('../middlewares/validate');
 const checkModuleAssigned = require('../middlewares/checkModuleAssigned');
+const {
+    paymentInitiateLimiter,
+    paymentStatusLimiter,
+    paymentCustomerLimiter,
+    paymentAdminLimiter,
+    paymentWebhookLimiter
+} = require('../middlewares/rateLimiters');
 const { orderIdParamSchema, refundIdParamSchema, transactionIdParamSchema, gatewayCallbackParamSchema, reportCheckoutIssueSchema } = require('../middlewares/validations/paymentValidations');
 
 const vendorContext = [authenticate, vendorDetection, ensureVendorDataCached];
@@ -17,6 +24,7 @@ router.post(
     '/:orderId/initiate',
     ...vendorContext,
     authorize('user'),
+    paymentInitiateLimiter,
     validate(orderIdParamSchema, 'params'),
     paymentController.initiateOnlinePayment
 );
@@ -25,21 +33,23 @@ router.post(
     '/:orderId/cod',
     ...vendorContext,
     authorize('user'),
+    paymentCustomerLimiter,
     validate(orderIdParamSchema, 'params'),
     paymentController.selectCashOnDelivery
 );
 
 // What checkout can offer (COD, QR / bank details, admin WhatsApp) - customers only.
-router.get('/options', ...vendorContext, authorize('user'), paymentController.getCheckoutPaymentOptions);
+router.get('/options', ...vendorContext, authorize('user'), paymentCustomerLimiter, paymentController.getCheckoutPaymentOptions);
 
 // Checkout had no way to pay (COD off, bank details not loaded / not set up):
 // the customer reports it - emailed to the platform owner (PLATFORM_OWNER_EMAIL).
-router.post('/report-checkout-issue', ...vendorContext, authorize('user'), validate(reportCheckoutIssueSchema, 'body'), paymentController.reportCheckoutIssue);
+router.post('/report-checkout-issue', ...vendorContext, authorize('user'), paymentCustomerLimiter, validate(reportCheckoutIssueSchema, 'body'), paymentController.reportCheckoutIssue);
 
 router.post(
     '/:orderId/manual-transfer',
     ...vendorContext,
     authorize('user'),
+    paymentCustomerLimiter,
     validate(orderIdParamSchema, 'params'),
     paymentController.selectManualTransfer
 );
@@ -48,6 +58,7 @@ router.get(
     '/:orderId/status',
     ...vendorContext,
     authorize('user'),
+    paymentStatusLimiter,
     validate(orderIdParamSchema, 'params'),
     paymentController.getPaymentStatus
 );
@@ -58,6 +69,8 @@ router.get(
     '/admin/orders/:orderId/refunds',
     ...vendorContext,
     authorize('admin'),
+    checkModuleAssigned('ORDERS'),
+    paymentAdminLimiter,
     validate(orderIdParamSchema, 'params'),
     paymentController.getOrderRefundsAdmin
 );
@@ -67,6 +80,7 @@ router.post(
     ...vendorContext,
     authorize('admin'),
     checkModuleAssigned('ORDERS'),
+    paymentAdminLimiter,
     validate(refundIdParamSchema, 'params'),
     paymentController.retryRefundAdmin
 );
@@ -76,6 +90,7 @@ router.post(
     ...vendorContext,
     authorize('admin'),
     checkModuleAssigned('ORDERS'),
+    paymentAdminLimiter,
     validate(transactionIdParamSchema, 'params'),
     paymentController.refundExtraPaymentAdmin
 );
@@ -85,6 +100,7 @@ router.post(
 router.post(
     '/callback/:gateway',
     vendorDetection,
+    paymentWebhookLimiter,
     validate(gatewayCallbackParamSchema, 'params'),
     paymentController.handleGatewayCallback
 );

@@ -4,6 +4,10 @@
   "installCommand": "npm install --prefix frontend",
   "buildCommand": "npm run build --prefix frontend",
   "outputDirectory": "frontend/dist",
+  "proxy": {
+    "entrypoint": "proxy.mjs",
+    "matcher": ["/api/:path*", "/socket.io/:path*"]
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",

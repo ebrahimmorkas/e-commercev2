@@ -283,7 +283,7 @@ const refundThroughGateway = async ({ vendorId, adminUserId, order, source, sour
             return common.returnResult(false, 502, `${gatewayName(gateway)} refused the refund: ${refund.failureReason}`);
         }
 
-        logger.logInfo(1, 0, 'Refund sent through gateway', { vendorId, orderId: order._id, gateway, source, refundId: refund._id, refundStatus: refund.refundStatus });
+        logger.logInfo(1, 0, 'Refund sent through gateway', { vendorId, orderId: order._id, gateway, source, refundId: refund._id, refundStatus: refund.refundStatus, gatewayPaymentRef: refund.gatewayPaymentRef, gatewayRefundRef: refund.gatewayRefundRef, amount: refund.amount });
         return doneResult(refund, refund.refundStatus === PAYMENT_REFUND_STATUSES.PROCESSED
             ? `Refunded through ${gatewayName(gateway)}.`
             : `Refund sent to ${gatewayName(gateway)} - the money usually reaches the customer in 5-7 working days.`);
@@ -307,23 +307,39 @@ const applyRefundToPayment = (order, amount) => {
     }
 };
 
+// Sets payment.status from the refunded total just written - only if no other
+// refund changed the total in between (that one sets the status itself).
+const syncRefundStatus = async (vendorId, savedOrder) => {
+    try {
+        if (!savedOrder) return null;
+        const decimalPlaces = decimalPlacesOf(savedOrder);
+        const refunded = Math.max(0, roundTo(savedOrder.payment.refundedAmount, decimalPlaces));
+        const status = refunded <= 0
+            ? 'PAID'
+            : (refunded >= roundTo(savedOrder.payment.amount, decimalPlaces) ? 'REFUNDED' : 'PARTIALLY_REFUNDED');
+        return await Order.findOneAndUpdate(
+            { _id: savedOrder._id, vendorId, 'payment.refundedAmount': savedOrder.payment.refundedAmount },
+            { $set: { 'payment.refundedAmount': refunded, 'payment.status': status } },
+            { returnDocument: 'after' }
+        );
+    } catch (err) {
+        throw err;
+    }
+};
+
 // Same as applyRefundToPayment but saved straight to the order (for returns
-// and exchanges, which don't otherwise save the Order document).
+// and exchanges, which don't otherwise save the Order document). $inc, so two
+// refunds recorded at the same moment both count.
 const recordRefundOnOrder = async (vendorId, orderId, amount) => {
     try {
         if (!(amount > 0)) return null;
-        const order = await Order.findOne({ _id: orderId, vendorId });
-        if (!order) return null;
-        applyRefundToPayment(order, amount);
-        await Order.updateOne(
+        const saved = await Order.findOneAndUpdate(
             { _id: orderId, vendorId },
-            { $set: {
-                'payment.refundedAmount': order.payment.refundedAmount,
-                'payment.refundedAt': order.payment.refundedAt,
-                'payment.status': order.payment.status
-            } }
-        );
-        return order;
+            { $inc: { 'payment.refundedAmount': Number(amount) }, $set: { 'payment.refundedAt': new Date() } },
+            { returnDocument: 'after' }
+        ).lean();
+        if (!saved) return null;
+        return (await syncRefundStatus(vendorId, saved)) || await Order.findOne({ _id: orderId, vendorId });
     } catch (err) {
         throw err;
     }
@@ -354,20 +370,39 @@ const handleRefundWebhook = async (vendorId, gateway, refundInfo, credentials) =
         }
         // An extra payment sent back was never counted on the order.
         const wasCounted = refund.refundStatus !== PAYMENT_REFUND_STATUSES.FAILED && refund.source !== PAYMENT_REFUND_SOURCES.DUPLICATE;
-        await applyGatewayAnswer(refund, { ...current, gatewayRefundRef: refund.gatewayRefundRef, message: 'The gateway could not send the money back.' });
+
+        // Atomic: of two deliveries of the same event processed together,
+        // only the one that moves the refund out of its old status goes on -
+        // so a failed refund is taken off the order exactly once.
+        const isFailed = current.refundStatus === PAYMENT_REFUND_STATUSES.FAILED;
+        const claimed = await PaymentRefund.findOneAndUpdate(
+            { _id: refund._id, vendorId, refundStatus: refund.refundStatus },
+            { $set: {
+                refundStatus: current.refundStatus,
+                rawResponse: current.raw || null,
+                failureReason: isFailed ? 'The gateway could not send the money back.' : null,
+                processedAt: current.refundStatus === PAYMENT_REFUND_STATUSES.PROCESSED ? new Date() : refund.processedAt
+            } },
+            { returnDocument: 'after' }
+        );
+        if (!claimed) {
+            return common.returnResult(true, 200, 'Refund already up to date.');
+        }
+
+        logger.logInfo(1, 0, 'Gateway refund status updated from webhook', {
+            vendorId, orderId: refund.orderId, refundId: refund._id, gateway,
+            gatewayRefundRef: refund.gatewayRefundRef, from: refund.refundStatus, to: claimed.refundStatus
+        });
 
         // A refund that was counted on the order but then failed at the gateway:
         // take it off again so the order shows the truth.
-        if (wasCounted && refund.refundStatus === PAYMENT_REFUND_STATUSES.FAILED) {
-            const order = await Order.findOne({ _id: refund.orderId, vendorId });
-            if (order) {
-                const decimalPlaces = decimalPlacesOf(order);
-                const refunded = Math.max(0, roundTo(Number(order.payment.refundedAmount || 0) - refund.amount, decimalPlaces));
-                await Order.updateOne({ _id: order._id, vendorId }, { $set: {
-                    'payment.refundedAmount': refunded,
-                    'payment.status': refunded > 0 ? 'PARTIALLY_REFUNDED' : 'PAID'
-                } });
-            }
+        if (wasCounted && isFailed) {
+            const saved = await Order.findOneAndUpdate(
+                { _id: refund.orderId, vendorId },
+                { $inc: { 'payment.refundedAmount': -Number(refund.amount) } },
+                { returnDocument: 'after' }
+            ).lean();
+            await syncRefundStatus(vendorId, saved);
             logger.logWarning('A gateway refund failed after it was accepted', {
                 additionalData: { vendorId: String(vendorId), orderId: String(refund.orderId), refundId: String(refund._id), gateway }
             });
