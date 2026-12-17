@@ -61,6 +61,28 @@ const COURIER_VARIABLES = [
     { key: 'trackingNumber', description: "The order's tracking number" }
 ];
 
+// Keep in sync with orderPlacedEmailService.buildOrderPlacedTokens. Amounts are
+// in the order's own currency.
+const ORDER_PLACED_VARIABLES = [
+    { key: 'customerName', description: "The customer's name" },
+    { key: 'storeName', description: 'Your company name (Company Settings)' },
+    { key: 'orderNumber', description: "The order's number" },
+    { key: 'orderDate', description: 'When the order was placed, e.g. 07 Dec 2026, 14:05 UTC' },
+    { key: 'orderItems', description: 'The ordered products with picture, quantity and amount (a table in the HTML body, a list in the text body). Put it on its own line; it cannot be used in the subject' },
+    { key: 'itemCount', description: 'How many different items were ordered' },
+    { key: 'subtotal', description: 'Total of the items before discount, tax and shipping' },
+    { key: 'discount', description: 'Discount given on the order' },
+    { key: 'freeCash', description: 'Free Cash used on the order' },
+    { key: 'tax', description: 'Tax on the order' },
+    { key: 'shipping', description: 'Shipping price, or "To be confirmed" when you have not set it yet' },
+    { key: 'additionalCharges', description: 'Additional charges on the order' },
+    { key: 'grandTotal', description: 'The total the customer pays' },
+    { key: 'paymentMethod', description: 'How the customer chose to pay, e.g. "Cash on Delivery"' },
+    { key: 'paymentStatus', description: 'The payment status, e.g. "Pending" or "Paid"' },
+    { key: 'shippingAddress', description: 'The delivery address' },
+    { key: 'billingAddress', description: 'The billing address' }
+];
+
 const EMAIL_MODULE_VARIABLES = {
     [EMAIL_MODULES.ORDER]: [
         { key: 'customerName', description: "The customer's name" },
@@ -74,6 +96,7 @@ const EMAIL_MODULE_VARIABLES = {
         { key: 'agentPhone', description: "The assigned delivery agent's phone number, if an agent is assigned" },
         { key: 'remarks', description: 'Any remarks attached to this status change' }
     ],
+    [EMAIL_MODULES.ORDER_PLACED]: ORDER_PLACED_VARIABLES,
     [EMAIL_MODULES.DELIVERY_AGENT_ASSIGNED]: DELIVERY_AGENT_VARIABLES,
     [EMAIL_MODULES.DELIVERY_AGENT_CHANGED]: [
         ...DELIVERY_AGENT_VARIABLES,

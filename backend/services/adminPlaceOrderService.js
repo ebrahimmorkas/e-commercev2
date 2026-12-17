@@ -18,6 +18,7 @@ const { PAYMENT_METHODS } = require('../constants/paymentGatewayConstants');
 const { ORDER_NOTIFICATION_TYPES } = require('../constants/orderRealtimeConstants');
 const { notifyOrderChanged } = require('./orderRealtimeService');
 const lowStockAlertService = require('./lowStockAlertService');
+const orderPlacedEmailService = require('./orderPlacedEmailService');
 const {
     USER_SEARCH_FIELDS,
     USER_DROPDOWN_DEFAULT_LIMIT,
@@ -883,6 +884,9 @@ const placeOrderOnBehalfOfUser = async (vendorId, adminUserId, websiteMasterData
 
         // Live-updates the admin Orders list. Walk-in orders have no userId, so no customer push.
         notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.NEW);
+
+        // Confirms the order to the customer (background, see orderPlacedEmailService).
+        orderPlacedEmailService.sendOrderPlacedEmailInBackground({ order, companyMasterData, websiteMasterData, companySettingsData, userId: adminUserId });
 
         // Never fails the order: if this can't issue the invoice now, it is issued on first download.
         await invoiceService.tryIssueInvoiceForOrder(order, { companySettingsData, companyMasterData, websiteMasterData });

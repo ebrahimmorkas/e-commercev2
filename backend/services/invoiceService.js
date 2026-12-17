@@ -3,6 +3,8 @@ const Order = require('../models/Order');
 const Product = require('../models/Product');
 const User = require('../models/User');
 const CompanySettings = require('../models/CompanySettings');
+const CompanyMaster = require('../models/CompanyMaster');
+const WebsiteMaster = require('../models/WebsiteMaster');
 const CountryMaster = require('../models/CountryMaster');
 const StateMaster = require('../models/StateMaster');
 const counterService = require('./counterService');
@@ -366,6 +368,22 @@ const issueInvoiceForOrder = async (order, { companySettingsData, companyMasterD
  * applies (email feature on, attachments allowed for the vendor, "pdf" an allowed extension,
  * size limit); a refusal is only logged. Returns null when nothing was attempted.
  */
+// The current product/size image URL of each order item, in the same order (null = none).
+const resolveItemImageUrls = async (vendorId, items) => {
+    try {
+        const productIds = [...new Set(items.map((item) => item.productId.toString()))];
+        const products = await Product.find({ _id: { $in: productIds }, vendorId }).select('variants');
+        const productMap = new Map(products.map((product) => [product._id.toString(), product]));
+
+        return items.map((item) => {
+            const variant = productMap.get(item.productId.toString())?.variants.id(item.variantId);
+            return variant?.sizes.id(item.sizeId)?.image?.url || null;
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
 // Invoice lines hold no picture (like Order.items it is cosmetic, never frozen), so each line's
 // current product/size image is looked up here - invoice lines are in the same order as order.items.
 // Nothing found (deleted product, legacy order) just means that line prints without one.
@@ -374,14 +392,7 @@ const resolveLineImageUrls = async (invoice) => {
         const order = await Order.findOne({ _id: invoice.orderId, vendorId: invoice.vendorId }).select('items');
         if (!order || !order.items || order.items.length === 0) return [];
 
-        const productIds = [...new Set(order.items.map((item) => item.productId.toString()))];
-        const products = await Product.find({ _id: { $in: productIds }, vendorId: invoice.vendorId }).select('variants');
-        const productMap = new Map(products.map((product) => [product._id.toString(), product]));
-
-        return order.items.map((item) => {
-            const variant = productMap.get(item.productId.toString())?.variants.id(item.variantId);
-            return variant?.sizes.id(item.sizeId)?.image?.url || null;
-        });
+        return await resolveItemImageUrls(invoice.vendorId, order.items);
     } catch (err) {
         // Pictures are decoration - never let a lookup problem block the invoice itself.
         logger.logInfo(0, 1, 'Invoice product images could not be resolved - rendering without them', { invoiceId: invoice._id, reason: err.message });
@@ -468,6 +479,53 @@ const tryIssueInvoiceForOrder = async (order, context) => {
         });
     }
     return issued;
+};
+
+const emailInvoiceAfterPayment = async (order, context) => {
+    try {
+        // A payment that lands on a cancelled order is the vendor's to settle, not to invoice.
+        if (order.cancelledAt) return null;
+
+        let masters = context;
+        if (!masters) {
+            // Payment webhooks and the background payment check carry no vendor data.
+            const [companySettingsData, companyMasterData, websiteMasterData] = await Promise.all([
+                CompanySettings.findOne({ vendorId: order.vendorId }),
+                CompanyMaster.findOne({ vendorId: order.vendorId }),
+                WebsiteMaster.findOne()
+            ]);
+            masters = { companySettingsData, companyMasterData, websiteMasterData };
+        }
+        if (masters.companySettingsData?.emailInvoiceOnOrderPlaced !== true) return null;
+
+        const issued = await issueInvoiceForOrder(order, masters);
+        if (!issued.isSuccess) {
+            logger.logInfo(0, 1, 'Invoice email skipped - no invoice for this order', { orderId: order._id, reason: issued.message });
+            return null;
+        }
+        return await emailInvoiceToCustomer(order, issued.meta.invoice, masters);
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * The order's payment was just completed AFTER it was placed (online payment confirmed, or marked
+ * paid by the admin / delivery agent): emails the customer the invoice they couldn't get at
+ * placement. Call it only on the change to PAID, so it goes out once. Runs in the background - a
+ * failure is only logged and never affects the payment. `context` (the vendor's settings and
+ * masters) is loaded when the caller has none.
+ */
+const emailInvoiceAfterPaymentInBackground = (order, context = null) => {
+    try {
+        setImmediate(() => {
+            emailInvoiceAfterPayment(order, context).catch((err) => {
+                logger.logWarning('invoiceService: invoice email after payment failed', { vendorId: order.vendorId, orderId: order._id, error: err });
+            });
+        });
+    } catch (err) {
+        throw err;
+    }
 };
 
 /**
@@ -652,10 +710,12 @@ const buildInvoiceAttachment = async (order, companySettingsData) => {
 };
 
 module.exports = {
+    resolveItemImageUrls,
     buildInvoiceAttachment,
     issueInvoiceForOrder,
     tryIssueInvoiceForOrder,
     emailInvoiceToCustomer,
+    emailInvoiceAfterPaymentInBackground,
     voidInvoiceForOrder,
     tryVoidInvoiceForOrder,
     refreshInvoiceForOrder,

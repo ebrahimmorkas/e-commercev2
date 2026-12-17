@@ -224,6 +224,7 @@ const COMPANY_MASTER = {
     isOrderStatusUpdationAllowedByDeliveryAgents: true,
     numberOfDeliveryAgentsAllowed: UNLIMITED,
     isAbondonedCartFeatureOn: true,
+    isEmailSendingFeatureOnAfterOrderPlaced: true,
     isEmailSendingFeatureOnAfterOrderStatusChanges: true,
     isEmailSendingFeatureOnAfterDeliveryAgentAssigned: true,
     isEmailSendingFeatureOnAfterDeliveryAgentChanged: true,
