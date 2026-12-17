@@ -770,6 +770,12 @@ const companyMasterSchema = mongoose.Schema({
         min: 0,
         default: 0
     },
+    // "Order placed" confirmation email to the customer (two-level) - see
+    // services/orderPlacedEmailService.js.
+    isEmailSendingFeatureOnAfterOrderPlaced: {
+        type: Boolean,
+        default: false
+    },
     isEmailSendingFeatureOnAfterOrderStatusChanges: {
         type: Boolean,
         default: false

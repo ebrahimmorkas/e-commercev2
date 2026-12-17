@@ -383,7 +383,8 @@ const companySettingsSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
-  // Email the customer their invoice PDF (as an attachment) right after they place an order.
+  // Email the customer their invoice PDF (as an attachment) once the order is paid: right after it
+  // is placed if it is paid by then, else when the payment is confirmed or marked as received.
   // Needs the email feature + attachments allowed for the vendor (see emailService.js).
   emailInvoiceOnOrderPlaced: {
     type: Boolean,

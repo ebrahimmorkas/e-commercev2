@@ -233,7 +233,11 @@ const sendEmail = async ({
     // Marketing emails: { url, storeName } - adds the "unsubscribe" footer
     // (marketingEmailConsentService) AFTER the content rules are checked, since
     // the link is the platform's, not something the vendor put in the email.
-    unsubscribe = null
+    unsubscribe = null,
+    // A piece of `html` the platform generated itself (e.g. the ordered items
+    // with their pictures). Left out of the content rules, which are about
+    // what the vendor writes - the rest of the body is still checked.
+    platformHtml = null
 }) => {
     try {
         if (!module) {
@@ -262,7 +266,8 @@ const sendEmail = async ({
         }
 
         if (!isDefaultTemplate) {
-            const contentCheck = validateContentRules({ html, text, companyMasterData, websiteMasterData });
+            const vendorHtml = platformHtml && html ? html.split(platformHtml).join('') : html;
+            const contentCheck = validateContentRules({ html: vendorHtml, text, companyMasterData, websiteMasterData });
             if (!contentCheck.isSuccess) {
                 return contentCheck;
             }

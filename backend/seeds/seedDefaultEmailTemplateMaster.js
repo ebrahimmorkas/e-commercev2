@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 
 const DefaultEmailTemplateMaster = require('../models/DefaultEmailTemplateMaster');
 const { EMAIL_MODULES } = require('../constants/emailModuleConstants');
+const orderPlacedEmail = require('../emailTemplates/orderPlacedEmail');
 
 async function seedDefaultEmailTemplateMaster() {
     try {
@@ -17,6 +18,12 @@ async function seedDefaultEmailTemplateMaster() {
                 subject: 'Update on your order {{orderNumber}}',
                 htmlBody: '<p>Hi {{customerName}},</p><p>Your order {{orderNumber}} is now <strong>{{stepName}}</strong>.</p><p>{{remarks}}</p>',
                 textBody: 'Hi {{customerName}}, your order {{orderNumber}} is now {{stepName}}. {{remarks}}'
+            },
+            {
+                module: EMAIL_MODULES.ORDER_PLACED,
+                subject: orderPlacedEmail.SUBJECT,
+                htmlBody: orderPlacedEmail.HTML,
+                textBody: orderPlacedEmail.TEXT
             },
             {
                 module: EMAIL_MODULES.DELIVERY_AGENT_ASSIGNED,

@@ -32,6 +32,7 @@ const { ORDER_NOTIFICATION_TYPES } = require('../constants/orderRealtimeConstant
 const { notifyOrderChanged } = require('./orderRealtimeService');
 const lowStockAlertService = require('./lowStockAlertService');
 const adminNewOrderEmailService = require('./adminNewOrderEmailService');
+const orderPlacedEmailService = require('./orderPlacedEmailService');
 
 /*
 |--------------------------------------------------------------------------
@@ -386,6 +387,9 @@ const createOrderFromCart = async (vendorId, userId, userCountryId, companyMaste
 
         // Emails the vendor's admin about the new order (platform account, outside the vendor's email limits).
         adminNewOrderEmailService.sendNewOrderEmailToAdminInBackground({ order, companySettingsData, userId });
+
+        // Confirms the order to the customer (background, see orderPlacedEmailService).
+        orderPlacedEmailService.sendOrderPlacedEmailInBackground({ order, companyMasterData, websiteMasterData, companySettingsData, userId });
 
         // Never fails the order: if this can't issue the invoice now, it is issued on first download.
         await invoiceService.tryIssueInvoiceForOrder(order, { companySettingsData, companyMasterData, websiteMasterData });
@@ -1020,6 +1024,7 @@ const advanceOrderStep = async (vendorId, adminUserId, orderId, targetStepCode, 
             }
         }
 
+        const wasPaid = order.payment?.status === 'PAID';
         let result;
         switch (action.type) {
             case orderStepService.ACTION_TYPES.NEXT:
@@ -1045,6 +1050,11 @@ const advanceOrderStep = async (vendorId, adminUserId, orderId, targetStepCode, 
         }
 
         notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.STATUS_CHANGED, { previousAgentId: agentBefore });
+
+        // This step marked the payment received. (A restart emails its own new invoice.)
+        if (action.type === orderStepService.ACTION_TYPES.NEXT && !wasPaid && order.payment?.status === 'PAID') {
+            invoiceService.emailInvoiceAfterPaymentInBackground(order, { companySettingsData, companyMasterData, websiteMasterData });
+        }
 
         await notifyOrderStatusChange(order, companyMasterData, websiteMasterData, companySettingsData, adminUserId);
 
@@ -1651,6 +1661,7 @@ const deliveryAgentAdvanceStep = async (vendorId, deliveryAgentUserId, orderId, 
         }
         order = paymentLinks.meta.order;
 
+        const wasPaid = order.payment?.status === 'PAID';
         orderStepService.enterNextFlowStep(order, transition.toStep, stepMaster, companySettingsData, deliveryAgentUserId, null, 'deliveryAgent');
         order.updatedBy = deliveryAgentUserId;
 
@@ -1660,6 +1671,10 @@ const deliveryAgentAdvanceStep = async (vendorId, deliveryAgentUserId, orderId, 
         }
 
         notifyOrderChanged(order, ORDER_NOTIFICATION_TYPES.STATUS_CHANGED);
+
+        if (!wasPaid && order.payment?.status === 'PAID') {
+            invoiceService.emailInvoiceAfterPaymentInBackground(order, { companySettingsData, companyMasterData, websiteMasterData });
+        }
 
         await notifyOrderStatusChange(order, companyMasterData, websiteMasterData, companySettingsData, deliveryAgentUserId);
 

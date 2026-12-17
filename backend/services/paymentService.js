@@ -5,6 +5,7 @@ const PaymentWebhookEvent = require('../models/PaymentWebhookEvent');
 const paymentProviderFactory = require('./providers/payment/paymentProviderFactory');
 const vendorPaymentGatewayCredentialsService = require('./vendorPaymentGatewayCredentialsService');
 const paymentRefundService = require('./paymentRefundService');
+const invoiceService = require('./invoiceService');
 const { resolvePaymentGateway, areTestPaymentsAllowed } = require('./paymentGatewayResolver');
 const paymentAlertService = require('./paymentAlertService');
 const {
@@ -789,6 +790,8 @@ const applyVerifiedOutcome = async (vendorId, transaction, order, provider, cred
                 type: order.cancelledAt ? PAYMENT_ALERT_TYPES.CANCELLED_ORDER : PAYMENT_ALERT_TYPES.TOTAL_MISMATCH,
                 paymentRef: verifyResult.transactionRef, amount: verifyResult.amount
             });
+        } else if (verifyResult.isPaid) {
+            invoiceService.emailInvoiceAfterPaymentInBackground(order);
         }
 
         logger.logInfo(1, 0, 'Payment result recorded', {

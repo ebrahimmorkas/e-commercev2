@@ -6,6 +6,9 @@
 // here whenever another feature is wired up to send templated email.
 const EMAIL_MODULES = {
     ORDER: 'order',
+    // Confirmation to the customer right after an order is placed - see
+    // services/orderPlacedEmailService.js.
+    ORDER_PLACED: 'orderPlaced',
     // Delivery agent emails to the customer - see orderService
     // (assignDeliveryAgent / unassignDeliveryAgent / changeDeliveryDate).
     DELIVERY_AGENT_ASSIGNED: 'deliveryAgentAssigned',
@@ -40,6 +43,7 @@ const ADMIN_NEW_ORDER_EMAIL_MODULE = 'adminNewOrder';
 // EMAIL_MODULE_OPTIONS labels - add an entry alongside every new module key.
 const EMAIL_MODULE_LABELS = {
     [EMAIL_MODULES.ORDER]: 'Order',
+    [EMAIL_MODULES.ORDER_PLACED]: 'Order Placed',
     [EMAIL_MODULES.DELIVERY_AGENT_ASSIGNED]: 'Delivery Agent Assigned',
     [EMAIL_MODULES.DELIVERY_AGENT_CHANGED]: 'Delivery Agent Changed',
     [EMAIL_MODULES.DELIVERY_AGENT_UNASSIGNED]: 'Delivery Agent Unassigned',

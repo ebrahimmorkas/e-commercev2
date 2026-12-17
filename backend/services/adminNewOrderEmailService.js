@@ -226,6 +226,12 @@ const sendNewOrderEmailToAdminInBackground = (args) => {
 };
 
 module.exports = {
+    // Formatting shared with the customer's "Order placed" email (orderPlacedEmailService).
+    PAYMENT_STATUS_LABELS,
+    escapeHtml,
+    formatOrderDate,
+    buildOrderMoneyFormatter,
+    formatAddressSnapshot,
     sendNewOrderEmailToAdmin,
     sendNewOrderEmailToAdminInBackground
 };

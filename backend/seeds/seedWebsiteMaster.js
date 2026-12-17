@@ -94,6 +94,7 @@ const WEBSITE_MASTER = {
 
     // Orders
     isOrderTrakingAllowed: true,
+    isEmailSendingFeatureOnAfterOrderPlaced: true,
     isEmailSendingFeatureOnAfterOrderStatusChanges: true,
     isEmailSendingFeatureOnAfterDeliveryAgentAssigned: true,
     isEmailSendingFeatureOnAfterDeliveryAgentChanged: true,
